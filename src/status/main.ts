@@ -33,6 +33,7 @@ button[hidden]{display:none}
 .pill.on .knob{left:20px;background:var(--primary,#3574f0);opacity:1}
 .ref{padding:2px 8px;font-size:12px;font-weight:400;background:var(--oc-elevated,inherit)}
 .fld{display:flex;flex-direction:column;gap:6px}
+.fld[hidden]{display:none}
 .fld input,.fld textarea{font:inherit;font-size:12px;padding:4px 8px;border:1px solid var(--oc-border,#8888);border-radius:8px;background:var(--oc-elevated,inherit);color:inherit;resize:vertical}
 .mut{font-size:12px;opacity:.7}
 .t{white-space:normal;word-break:break-all;font-size:11px;opacity:.75;font-variant-numeric:tabular-nums}
@@ -100,7 +101,7 @@ const fit = (): void => {
 // Title-bar reload button; hosts without support fall back to the in-zone button
 const publishControls = async (): Promise<void> => {
   try {
-    await host.setStatusControls([{ kind: 'button', id: 'refresh', label: '↻' }]);
+    await host.setStatusControls([{ kind: 'button', id: 'refresh', label: '↻ Reload' }]);
     headerControls = true;
     refreshBtn.hidden = true;
   } catch {

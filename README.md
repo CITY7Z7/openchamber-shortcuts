@@ -62,6 +62,7 @@ To update to a newer version from GitHub: Settings → Extensions offers **Updat
 ## Notes
 
 - `openchamber.contributes.panel` keeps `id`/`name`/`icon` and omits `entry`: the extension has a status section only, no rail panel. Deleting the whole block breaks host manifest parsing (`missing-panel`) and the extension disappears from the list.
+- The catalog card says “No panel” — that means no rail page, which is correct: what you see on the right is the Work Status **section** titled “Shortcuts”, not a rail panel.
 - The status zone re-reads snippets/commands every 30 s, and immediately on project switch.
 
 ## Changelog
