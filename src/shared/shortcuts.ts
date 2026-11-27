@@ -56,11 +56,20 @@ const frontDescription = (content: string): string | null => {
 const bodyOf = (content: string): string =>
   content.replace(/^---\s*\r?\n[\s\S]*?\r?\n---\s*\r?\n?/, '').trim();
 
+// 文件名校验：只允许单层 .md 文件名，防止目录穿越（host 可信，但做纵深防御）
+// shortcut: 仅校验文件名，不做完整路径规范化，`..` 语义仍由宿主判 BAD_PATH
+export const isSafeMdName = (name: string): boolean => {
+  if (name.length < 4 || name.length > 255) return false;
+  if (!name.endsWith('.md')) return false;
+  if (name.includes('/') || name.includes('\\') || name.includes('\0')) return false;
+  return true;
+};
+
 // 列目录下 .md 文件名，读不到返回空（目录不存在时走提示分支）
 const listMd = async (host: HostClient, dir: string): Promise<string[]> => {
   try {
     const { entries } = await host.listDir(dir);
-    return entries.filter((e) => e.kind === 'file' && e.name.endsWith('.md')).map((e) => e.name);
+    return entries.filter((e) => e.kind === 'file' && isSafeMdName(e.name)).map((e) => e.name);
   } catch {
     return [];
   }
