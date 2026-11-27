@@ -1,16 +1,16 @@
-// Work Status 快捷区：命令 + 片段，点即提交，底部胶囊开关控制是否自动发送。
-// 标题栏放「↻」（重读片段/命令配置），老宿主不支持时退回区内按钮。
+// Work Status shortcut zone: commands + snippets, click to send, bottom pill toggles auto-send.
+// The title bar holds the reload button; older hosts without title controls fall back to the in-zone button.
 import { connectHost } from '@openchamber/sdk';
 import { applyHostReady } from '@openchamber/sdk/ui';
 import { loadShortcuts, fire, colorFor, sortByLabel } from '../shared/shortcuts.ts';
 
 const host = connectHost();
 
-// —— 常量 ——
-const AUTO_KEY = 'oc-shortcuts-autosend'; // 底部开关持久化，默认开
-const REFRESH_INTERVAL_MS = 30_000; // 状态区每 30 秒自动重读一次
+// —— Constants ——
+const AUTO_KEY = 'oc-shortcuts-autosend'; // bottom toggle persistence, on by default
+const REFRESH_INTERVAL_MS = 30_000; // status zone re-reads snippets/commands every 30 s
 
-// 标题栏控件回调必须同步注册，处理函数用声明式定义在后面
+// Title-bar control callbacks must register synchronously; handlers are declared below
 host.onStatusControl((e) => {
   if (e.id === 'refresh') void refreshNow();
 });
@@ -38,8 +38,8 @@ button[hidden]{display:none}
 .res.bad{color:#f87171;opacity:1}
 </style>
 <div class="grid" id="g"></div>
-<div class="bar"><span class="cap" title="开：点按钮自动发送到会话；关：只填入输入框不发送">自动发送<button class="pill on" id="autosend" role="switch" aria-checked="true" aria-label="自动发送"><span class="knob"></span></button></span><span class="mut" id="modehint"></span></div>
-<div class="grid"><button class="ref" id="b-refresh" title="重读片段与命令配置" hidden>↻ 重读配置</button></div>
+<div class="bar"><span class="cap" title="On: a button click sends to the session at once; off: fills the input only">Auto-send<button class="pill on" id="autosend" role="switch" aria-checked="true" aria-label="Auto-send"><span class="knob"></span></button></span><span class="mut" id="modehint"></span></div>
+<div class="grid"><button class="ref" id="b-refresh" title="Reload snippets and commands" hidden>↻ Reload</button></div>
 <div class="t" id="t"></div>
 <div class="res" id="out"></div>`;
 
@@ -50,8 +50,8 @@ const refreshBtn = document.querySelector('#b-refresh') as HTMLButtonElement;
 const autoBtn = document.querySelector('#autosend') as HTMLButtonElement;
 const modeHint = document.querySelector('#modehint') as HTMLElement;
 
-// 底部开关：是否点主按钮就自动发送；关=只填入输入框。持久化默认开（保持老行为）。
-// 注：状态区 iframe 可能禁 localStorage，读写都必须 try 包住，否则首屏抛错导致按钮画不出。
+// Bottom toggle: click a main button to auto-send, or fill the input only. Persisted, on by default (keeps the old behavior).
+// Note: a status-zone iframe may block localStorage, so every access must be try-wrapped — otherwise the first paint throws and no buttons draw.
 const loadAuto = (): boolean => {
   try {
     return localStorage.getItem(AUTO_KEY) !== '0';
@@ -62,7 +62,7 @@ const loadAuto = (): boolean => {
 const saveAuto = (v: boolean): void => {
   try {
     localStorage.setItem(AUTO_KEY, v ? '1' : '0');
-  } catch { /* 忽略持久化失败 */ }
+  } catch { /* ignore persistence failures */ }
 };
 let autoSend = loadAuto();
 
@@ -74,7 +74,7 @@ let headerControls = false;
 
 const now = (): string => new Date().toTimeString().slice(0, 8);
 
-// 结果行回执：成功正常色，失败红色
+// Result-line acknowledgement: normal color on success, red on failure
 const say = (text: string, bad = false): void => {
   resultEl.textContent = text;
   resultEl.title = text;
@@ -82,13 +82,13 @@ const say = (text: string, bad = false): void => {
   fit();
 };
 
-// 高度自适应：内容变化后通知宿主调状态区高度
+// Fit the host status-zone height: notify the host after content changes
 const fit = (): void => {
   const h = Math.ceil(root.getBoundingClientRect().height);
   void host.setHeight(h).catch(() => undefined);
 };
 
-// 标题栏「↻」；不支持的宿主退回区内按钮
+// Title-bar reload button; hosts without support fall back to the in-zone button
 const publishControls = async (): Promise<void> => {
   try {
     await host.setStatusControls([{ kind: 'button', id: 'refresh', label: '↻' }]);
@@ -100,7 +100,7 @@ const publishControls = async (): Promise<void> => {
   }
 };
 
-// 主绘制：命令 + 片段合并按显示名排序，单按钮按底部开关决定发送/填入
+// Main paint: commands + snippets merged and sorted by display name; one click sends or fills per the bottom toggle
 const paint = async (dir: string | null, force = false): Promise<void> => {
   const data = await loadShortcuts(host, dir);
   const sig = JSON.stringify([data.snippets, data.commands, data.skipped]);
@@ -119,22 +119,22 @@ const paint = async (dir: string | null, force = false): Promise<void> => {
     b.onclick = () => void fire(host, sc.text, (t) => say(t), hasSession, autoSend);
     gridEl.appendChild(b);
   }
-  if (gridEl.children.length === 0) gridEl.innerHTML = '<span class="mut">暂无快捷</span>';
-  timeEl.textContent = `上次刷新 ${now()}` + (data.skipped ? `，跳过 ${data.skipped}` : '');
+  if (gridEl.children.length === 0) gridEl.innerHTML = '<span class="mut">No shortcuts</span>';
+  timeEl.textContent = `Updated ${now()}` + (data.skipped ? `, skipped ${data.skipped}` : '');
   fit();
 };
 
-// 重读配置：强制重绘，给回执，标题栏与区内按钮共用
+// Reload config: force repaint, acknowledge, shared by the title-bar and in-zone buttons
 async function refreshNow(): Promise<void> {
   if (refreshBtn.disabled) return;
   refreshBtn.disabled = true;
-  say('重读配置…');
+  say('Reloading…');
   try {
     await paint(curDir, true);
     const n = gridEl.children.length;
-    say(`已重读：${n === 1 && gridEl.querySelector('.mut') ? 0 : n} 个快捷` + (lastSkipped ? `，跳过 ${lastSkipped}` : ''));
+    say(`Reloaded: ${n === 1 && gridEl.querySelector('.mut') ? 0 : n} shortcuts` + (lastSkipped ? `, skipped ${lastSkipped}` : ''));
   } catch (e) {
-    say(`重读失败：${(e as Error).message?.slice(0, 40) ?? '未知错误'}`, true);
+    say(`Reload failed: ${(e as Error).message?.slice(0, 40) ?? 'unknown error'}`, true);
   } finally {
     refreshBtn.disabled = false;
     fit();
@@ -143,25 +143,25 @@ async function refreshNow(): Promise<void> {
 
 refreshBtn.onclick = () => void refreshNow();
 
-// 底部胶囊开关：切换自动发送/只填入，持久化+回执
+// Bottom pill toggle: switch auto-send vs fill-only, persisted + acknowledged
 const syncAutoHint = (): void => {
   autoBtn.classList.toggle('on', autoSend);
   autoBtn.setAttribute('aria-checked', String(autoSend));
-  modeHint.textContent = autoSend ? '开：点即发送' : '关：只填入不发送';
+  modeHint.textContent = autoSend ? 'On: click sends' : 'Off: fill only';
 };
 autoBtn.onclick = () => {
   autoSend = !autoSend;
   saveAuto(autoSend);
   syncAutoHint();
-  say(autoSend ? '已开自动发送' : '已关自动发送，只填入');
+  say(autoSend ? 'Auto-send on' : 'Auto-send off, fill only');
 };
 syncAutoHint();
 
 new ResizeObserver(() => fit()).observe(root);
 
-// 首屏/切项目 paint 失败也要给回执，避免空白让人以为没按钮
+// First paint / project switch must also acknowledge paint failures — avoid a blank that looks like zero buttons
 const safePaint = (dir: string | null, force = false): void => {
-  void paint(dir, force).catch((e) => say(`加载失败：${(e as Error).message?.slice(0, 60) ?? e}`, true));
+  void paint(dir, force).catch((e) => say(`Load failed: ${(e as Error).message?.slice(0, 60) ?? e}`, true));
 };
 
 setInterval(() => { if (!document.hidden) void paint(curDir); }, REFRESH_INTERVAL_MS);
@@ -170,13 +170,13 @@ host.onReady((ctx) => {
   applyHostReady(ctx, document.documentElement);
   curDir = ctx.directory ?? null;
   hasSession = !!ctx.session;
-  // 新宿主把「↻」放到分区标题栏；老宿主保留区内按钮
+  // New hosts put the reload button in the section title bar; older hosts keep the in-zone button
   if (ctx.features?.statusControls === true) void publishControls();
   else refreshBtn.hidden = false;
   safePaint(curDir);
 });
 
-// 切项目后宿主会清空标题栏控件，重新发布一次
+// After switching projects the host clears title-bar controls, so re-publish them
 host.onDirectory((next) => {
   curDir = next;
   if (headerControls) void publishControls();

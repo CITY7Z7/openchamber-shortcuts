@@ -1,7 +1,7 @@
-// 快捷来源（只读不管理）：
-// 1. opencode 片段库 ~/.config/opencode/snippet/*.md —— 按钮发正文，显示 description
-// 2. opencode 自定义命令（全局 command/commands + 项目下 command/commands/.opencode/*）—— 显示 description，发 /name
-// 3. 本仓 .openchamber/project.json 的 draftStarters —— description 能对上就显示，否则显示名，发 /name
+// Shortcut sources (read-only, never managed here):
+// 1. opencode snippet library ~/.config/opencode/snippet/*.md — button sends the body, shows description
+// 2. opencode custom commands (global command/commands + project command/commands/.opencode/*) — shows description, sends /name
+// 3. this repo's .openchamber/project.json draftStarters — shows description when matched, else the name, sends /name
 import { HostRequestError, type HostClient } from '@openchamber/sdk';
 
 export type Shortcut = { label: string; text: string };
@@ -13,7 +13,7 @@ export type ShortcutData = {
   skipped: number;
 };
 
-// —— 路径常量：全局片段一处，命令分全局 + 项目两组 ——
+// Path constants: one global snippet dir, commands split into global + project groups
 const GLOBAL_SNIPPET_DIR = '~/.config/opencode/snippet';
 const GLOBAL_COMMAND_DIRS = [
   '~/.config/opencode/command',
@@ -28,17 +28,17 @@ const PROJECT_COMMAND_DIRS = [
 const DRAFT_STARTERS_PATH = '.openchamber/project.json';
 const MAX_DRAFT_STARTERS = 30;
 
-// UI-лимиты (основания — константы SDK: GUEST_COMPOSE_TEXT_MAX=16000,
-// GUEST_ACTION_LABEL_MAX=40; индустрия: тулбары держат ≤50–100 видимых кнопок)
+// UI limits (grounded in SDK constants: GUEST_COMPOSE_TEXT_MAX=16000,
+// GUEST_ACTION_LABEL_MAX=40; industry: toolbars keep ≤50–100 visible buttons)
 export const MAX_SHORTCUTS_TOTAL = 100;
 export const MAX_LABEL_LEN = 40;
 export const MAX_TEXT_LEN = 16_000;
 
-// Label только для показа → обрезаем с …, семантику не ломает
+// Label is display-only → truncate with …, never changes semantics
 export const truncateLabel = (label: string): string =>
   label.length <= MAX_LABEL_LEN ? label : `${label.slice(0, MAX_LABEL_LEN - 1)}…`;
 
-// 不同按钮不同色：按名 FNV-1a 取色，深浅主题都可读
+// Distinct color per button: FNV-1a hash of the name, readable in both themes
 const PALETTE = ['#3b82f6', '#8b5cf6', '#22c55e', '#f59e0b', '#ef4444', '#06b6d4', '#ec4899'];
 export const colorFor = (label: string): string => {
   let h = 0x811c9dc5;
@@ -50,11 +50,11 @@ export const colorFor = (label: string): string => {
   return PALETTE[h % PALETTE.length] as string;
 };
 
-// 按显示名（描述）字符串排序，数字感知（如 0/1/2/10/11）
+// Sort by display name (description), numeric-aware (e.g. 0/1/2/10/11)
 export const sortByLabel = (list: Shortcut[]): Shortcut[] =>
-  [...list].sort((a, b) => a.label.localeCompare(b.label, 'zh-CN', { numeric: true }));
+  [...list].sort((a, b) => a.label.localeCompare(b.label, 'en', { numeric: true }));
 
-// frontmatter 取 description，没有返回 null
+// Take description from frontmatter, null when absent
 const frontDescription = (content: string): string | null => {
   const m = content.match(/^---\s*\r?\n([\s\S]*?)\r?\n---/);
   if (!m) return null;
@@ -63,12 +63,12 @@ const frontDescription = (content: string): string | null => {
   return line.replace(/^\s*description\s*:\s*/, '').replace(/^["']|["']$/g, '').trim() || null;
 };
 
-// 去 frontmatter 取正文
+// Strip frontmatter, keep the body
 const bodyOf = (content: string): string =>
   content.replace(/^---\s*\r?\n[\s\S]*?\r?\n---\s*\r?\n?/, '').trim();
 
-// 文件名校验：只允许单层 .md 文件名，防止目录穿越（host 可信，但做纵深防御）
-// shortcut: 仅校验文件名，不做完整路径规范化，`..` 语义仍由宿主判 BAD_PATH
+// Filename check: single-level .md names only, blocks directory traversal (host is trusted, defense in depth)
+// shortcut: filename check only, no full path normalization; `..` semantics stay with the host's BAD_PATH
 export const isSafeMdName = (name: string): boolean => {
   if (name.length < 4 || name.length > 255) return false;
   if (!name.endsWith('.md')) return false;
@@ -76,7 +76,7 @@ export const isSafeMdName = (name: string): boolean => {
   return true;
 };
 
-// 列目录下 .md 文件名，读不到返回空（目录不存在时走提示分支）
+// List .md filenames in a dir, empty on error (missing dir falls into the hint branch)
 const listMd = async (host: HostClient, dir: string): Promise<string[]> => {
   try {
     const { entries } = await host.listDir(dir);
@@ -86,7 +86,7 @@ const listMd = async (host: HostClient, dir: string): Promise<string[]> => {
   }
 };
 
-// 读文本文件，读不到返回 null
+// Read a text file, null when unreadable
 const readText = async (host: HostClient, path: string): Promise<string | null> => {
   try {
     const { content } = await host.readFile(path);
@@ -101,10 +101,10 @@ export const loadShortcuts = async (host: HostClient, projectDir: string | null)
   const commands: Shortcut[] = [];
   const seen = new Set<string>();
   let skipped = 0;
-  // 文件名 → 显示名：给 draftStarters 反查描述用
+  // filename → display name: lets draftStarters resolve descriptions
   const descByName = new Map<string, string>();
 
-  // 1. 片段库：发正文（超长正文 скипаем — SDK всё равно отрежет до GUEST_COMPOSE_TEXT_MAX）
+  // 1. snippet library: sends the body (oversize bodies are skipped — the SDK would cut at GUEST_COMPOSE_TEXT_MAX anyway)
   for (const f of await listMd(host, GLOBAL_SNIPPET_DIR)) {
     const c = await readText(host, `${GLOBAL_SNIPPET_DIR}/${f}`);
     if (c === null) continue;
@@ -123,7 +123,7 @@ export const loadShortcuts = async (host: HostClient, projectDir: string | null)
     descByName.set(name, label);
   }
 
-  // 2. opencode 命令：全局 + 项目，显示 description，发 /name
+  // 2. opencode commands: global + project, shows description, sends /name
   const cmdDirs = projectDir ? [...GLOBAL_COMMAND_DIRS, ...PROJECT_COMMAND_DIRS] : [...GLOBAL_COMMAND_DIRS];
   for (const d of cmdDirs) {
     for (const f of await listMd(host, d)) {
@@ -139,7 +139,7 @@ export const loadShortcuts = async (host: HostClient, projectDir: string | null)
     }
   }
 
-  // 3. 本仓 draftStarters：description 能对上就显示，否则显示名（置顶后统一排序）
+  // 3. this repo's draftStarters: description when matched, else the name (sorted together afterwards)
   if (projectDir) {
     try {
       const { content } = await host.readFile(DRAFT_STARTERS_PATH);
@@ -157,10 +157,10 @@ export const loadShortcuts = async (host: HostClient, projectDir: string | null)
           commands.unshift({ label: truncateLabel(descByName.get(s.name) ?? s.name), text: `/${s.name}` });
         }
       }
-    } catch { /* 无文件照常用上面两类 */ }
+    } catch { /* no file: the two groups above still apply */ }
   }
 
-  // Общий кап: режем по merged-сортировке, чтобы сохранить порядок показа
+  // Total cap: cut along the merged sort order so the display order is preserved
   const snippetRefs = new Set(snippets);
   const merged = sortByLabel([...snippets, ...commands]);
   const kept = merged.slice(0, MAX_SHORTCUTS_TOTAL);
@@ -171,13 +171,13 @@ export const loadShortcuts = async (host: HostClient, projectDir: string | null)
   };
   const total = sorted.snippets.length + sorted.commands.length;
   const hint = total === 0
-    ? '无可用快捷：片段放 ~/.config/opencode/snippet/*.md，命令放 command/ 或本仓 draftStarters'
-    : '来自 opencode 片段/命令与本仓 draftStarters，去各自位置管理';
+    ? 'No shortcuts: put snippets in ~/.config/opencode/snippet/*.md, commands in command/ or draftStarters'
+    : 'From opencode snippets/commands and repo draftStarters; manage them where they live';
   return { ...sorted, hint, skipped };
 };
 
-// 一键提交到当前会话；无会话只提示不建（建会话走不通已移除）
-// autoSend=true：send:true 自动发送；false：只填入输入框不发送（底部开关控制）
+// One-click send to the current session; no session only hints, never creates one
+// autoSend=true: send:true sends at once; false: fills the input only (bottom toggle)
 export const fire = async (
   host: HostClient,
   text: string,
@@ -186,41 +186,41 @@ export const fire = async (
   autoSend = true,
 ): Promise<void> => {
   if (hasSession === false) {
-    say('先打开或新建一个会话再点');
+    say('Open or create a session first');
     return;
   }
-  // 关：只填入输入框，不自动发送
+  // Off: fill the input only, never auto-send
   if (!autoSend) {
     try {
       await host.prompt({ text });
-      say('已填入输入框，未自动发送');
+      say('Filled into input, not sent');
     } catch (e) {
-      say(isNoSession(e) ? '先打开或新建一个会话再点' : isHostError(e) ? `请求失败：${e.code}` : '请求失败');
+      say(isNoSession(e) ? 'Open or create a session first' : isHostError(e) ? `Request failed: ${e.code}` : 'Request failed');
       if (!isHostError(e)) console.debug(e);
     }
     return;
   }
-  // 开：先尝试自动发送，失败回退为填入
+  // On: try auto-send first, fall back to fill on failure
   try {
     const r = await host.prompt({ text, send: true });
     if (r.sent === 'sent') {
-      say('已提交到会话');
+      say('Sent to session');
       return;
     }
-    say(`未直接发出（${r.sent}），已填入输入框`);
+    say(`Not sent directly (${r.sent}), filled into input`);
     await host.prompt({ text }).catch(() => undefined);
   } catch (e) {
     if (!isHostError(e)) {
-      say('请求失败');
+      say('Request failed');
       console.debug(e);
       return;
     }
     if (e.code === 'NO_SESSION') {
-      say('先打开或新建一个会话再点');
+      say('Open or create a session first');
       return;
     }
     if (e.code === 'SESSION_BUSY') {
-      say('会话忙已填入输入框稍后发送');
+      say('Session busy — filled into input for later');
       await host.prompt({ text }).catch(() => undefined);
       return;
     }
@@ -228,6 +228,6 @@ export const fire = async (
   }
 };
 
-// —— 错误归一：宿主错误取 code（已知 enum），其余只 в консоль ——
+// Error normalization: host errors surface their code (a known enum), the rest goes to the console only
 const isHostError = (e: unknown): e is HostRequestError => e instanceof HostRequestError;
 const isNoSession = (e: unknown): boolean => isHostError(e) && e.code === 'NO_SESSION';

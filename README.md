@@ -1,56 +1,58 @@
 # openchamber-shortcuts
 
-OpenChamber 快捷按钮：点即把常用命令/片段提交到当前会话。只有工作状态分区，没有独立大面板。
+OpenChamber shortcut buttons: one click sends a frequent command/snippet to the current session. Work Status section only, no standalone panel.
 
-## 截图
+## Screenshot
 
-![快捷命令状态区](docs/screenshot-status.png)
+![Shortcuts status section](docs/screenshot-status.png)
 
-## 界面
+## UI
 
-- 快捷按钮：单个按钮只显示描述（如 `0-对比`），不显示英文名；按描述数字感知排序。
-- 自动发送：底部胶囊开关，开=点即自动发送，关=只填入输入框；`localStorage` 持久化，默认开。
-- `↻`：重读片段与命令配置，重绘后结果行回执（`已重读：N 个快捷`）；老宿主不支持标题栏控件时退回区内按钮。
-- `上次刷新 HH:MM:SS`：与 Git 分区同样式；操作回执在它下方，失败标红。
+- Shortcut buttons: each button shows only the description (e.g. `0-compare`), never the file name; sorted numeric-aware by description.
+- Auto-send: bottom pill toggle, on = click sends at once, off = fills the input only; persisted in `localStorage`, on by default.
+- `↻`: reloads snippets and commands, acknowledges on the result line (`Reloaded: N shortcuts`); hosts without title-bar controls fall back to the in-zone button.
+- `Updated HH:MM:SS`: same style as the Git section; action feedback sits below it, red on failure.
+- Limits: at most 100 buttons, labels truncated to 40 chars, bodies over 16000 chars skipped — skipped items are counted (`skipped N`) instead of rendered.
 
-## 按钮来源（插件只读不管理）
+## Button sources (read-only, never managed here)
 
-| 来源 | 路径 | 显示 | 发出 |
+| Source | Path | Shows | Sends |
 | ---- | ---- | ---- | ---- |
-| 片段库 | `~/.config/opencode/snippet/*.md` | frontmatter `description` | 正文 |
-| 全局命令 | `~/.config/opencode/command\|commands/*.md` | `description`，无则文件名 | `/name` |
-| 项目命令 | `command/\|commands/\|.opencode/command\|commands/*.md` | 同上 | `/name` |
-| 起草器 | 本仓 `.openchamber/project.json` 的 `draftStarters` | 能对上描述就显示，否则显示名 | `/name` |
+| Snippet library | `~/.config/opencode/snippet/*.md` | frontmatter `description` | body |
+| Global commands | `~/.config/opencode/command\|commands/*.md` | `description`, else file name | `/name` |
+| Project commands | `command/\|commands/\|.opencode/command\|commands/*.md` | same as above | `/name` |
+| Draft starters | this repo's `.openchamber/project.json` `draftStarters` | description when matched, else the name | `/name` |
 
-示例：`snippet/ci.md` 头部 `description: 0-对比` → 按钮显示 `0-对比`，点击发送正文。
+Example: `snippet/ci.md` with `description: 0-compare` → button shows `0-compare`, click sends the body.
 
-用法要点：管理去各自位置（片段/命令改 md 文件，起草器去设置→项目）；全都没有就显示 `暂无快捷`。
+Manage each at its own place (snippets/commands are md files, starters via Settings → Project); with none of them the zone shows `No shortcuts`.
 
-## 数据结构
+## Data shape
 
-| 字段 | 类型 | 说明 |
+| Field | Type | Meaning |
 | ---- | ---- | ---- |
-| `label` | `string` | 按钮显示（描述） |
-| `text` | `string` | 点击发送内容（正文或 `/name`） |
+| `label` | `string` | button display (description) |
+| `text` | `string` | content sent on click (body or `/name`) |
+| `skipped` | `number` | items dropped by limits (oversize + over the 100 cap) |
 
-## 安装
+## Install
 
-设置 → 扩展 → 粘贴 Git 地址添加：
+Settings → Extensions → paste the Git URL to add:
 
 ```text
 https://github.com/xcvsfsd/openchamber-shortcuts
 ```
 
-本地开发可用文件夹路径安装（`/home/liaoz/code/openchamber-shortcuts`）。
+For local development, install by folder path (`/home/liaoz/code/openchamber-shortcuts`).
 
-批准 `prompt` + `files` + `filesystem`（读片段与配置）能力。Work Status 节列表里打开「快捷命令」拖到 Git 下面。
+Approve the `prompt` + `files` + `filesystem` capabilities (reads snippets and config). In the Work Status section list, enable “Shortcuts” and drag it below Git.
 
-## 说明
+## Notes
 
-- `openchamber.contributes.panel` 保留 `id`/`name`/`icon`，省略 `entry`：扩展只有状态区、没有 rail 面板。整块删掉会让宿主解析 manifest 失败（`missing-panel`），扩展会从列表消失。
-- 状态区每 30 秒自动重读一次片段/命令，切项目时立即重读。
+- `openchamber.contributes.panel` keeps `id`/`name`/`icon` and omits `entry`: the extension has a status section only, no rail panel. Deleting the whole block breaks host manifest parsing (`missing-panel`) and the extension disappears from the list.
+- The status zone re-reads snippets/commands every 30 s, and immediately on project switch.
 
-## 开发/发版
+## Dev / release
 
 ```bash
 bun install --frozen-lockfile
@@ -58,9 +60,9 @@ bun run typecheck
 bun run build
 ```
 
-改完 `bun run build`，升 `package.json` version，提交 built 文件（`status/main.js` + `status/index.html` 必须提交，宿主不构建）。
+After changing `src/`, run `bun run build`, bump `package.json` version, and commit the built files (`status/main.js` + `status/index.html` must be committed — the host never builds).
 
-发版前：`git status --porcelain status/` 为空（改了 `src/` 没 `build` 不发）。依赖已 pin 精确版本（无 `^`），只手动升级；升级后看 `@openchamber/sdk` 的 diff（重点 `dist/host.js`），并查安装钩子（`scripts` 里无 `preinstall/postinstall`）。
+Before release: `git status --porcelain status/` must be clean (changed `src/` without `build` never ships). Dependencies are pinned to exact versions (no `^`), upgraded by hand only; after an upgrade review the `@openchamber/sdk` diff (bridge code in `dist/host.js` first) and check for install hooks (no `preinstall`/`postinstall` in `scripts`).
 
 ## License
 

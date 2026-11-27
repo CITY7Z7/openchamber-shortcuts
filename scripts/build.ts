@@ -1,9 +1,9 @@
-// 单文件 IIFE：OpenChamber 装扩展不构建，status/main.js 必须提交。
-// index.html 也是构建产物：写入版本查询串防浏览器缓存旧 main.js。
+// Single-file IIFE: OpenChamber installs extensions without building, so status/main.js must be committed.
+// index.html is also a build artifact: a version query string keeps browsers from caching a stale main.js.
 import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-// 构建目标：入口 ts → 输出 js + 防缓存 html
+// Build target: entry ts → output js + cache-busting html
 const TARGETS = [
   { entry: 'src/status/main.ts', out: 'status/main.js', html: 'status/index.html' },
 ] as const;
@@ -26,9 +26,9 @@ for (const target of TARGETS) {
   console.log(`${target.out}  ${(artifact.size / 1024).toFixed(1)} KB`);
   await writeFile(
     resolve(target.html),
-    // CSP через meta (заголовки ставит хост, их тут нет): скрипты только 'self',
-    // style 'unsafe-inline' обязателен — main.ts инжектит <style> и ставит inline-стили кнопок.
-    // frame-ancestors в meta игнорируется — embedding контролирует хост.
-    '<!doctype html>\n<html>\n  <head>\n    <meta charset="utf-8" />\n    <meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'self\'; style-src \'unsafe-inline\'; img-src \'none\'; connect-src \'none\'; base-uri \'none\'; form-action \'none\'" />\n    <meta name="viewport" content="width=device-width, initial-scale=1" />\n    <title>快捷命令</title>\n  </head>\n  <body>\n    <div id="root"></div>\n    <script src="main.js?v=' + stamp + '"></script>\n  </body>\n</html>\n',
+    // CSP via meta (headers are set by the host, none exist here): scripts 'self' only,
+    // style 'unsafe-inline' is required — main.ts injects a <style> block and per-button inline styles.
+    // frame-ancestors is ignored in meta — embedding is controlled by the host.
+    '<!doctype html>\n<html>\n  <head>\n    <meta charset="utf-8" />\n    <meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'self\'; style-src \'unsafe-inline\'; img-src \'none\'; connect-src \'none\'; base-uri \'none\'; form-action \'none\'" />\n    <meta name="viewport" content="width=device-width, initial-scale=1" />\n    <title>Shortcuts</title>\n  </head>\n  <body>\n    <div id="root"></div>\n    <script src="main.js?v=' + stamp + '"></script>\n  </body>\n</html>\n',
   );
 }
