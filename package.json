@@ -1,6 +1,6 @@
 {
   "name": "openchamber-shortcuts",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Custom shortcut buttons: one click sends frequent commands/snippets to the session (status section only)",
   "private": true,
   "type": "module",

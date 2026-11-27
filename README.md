@@ -1,18 +1,27 @@
 # openchamber-shortcuts
 
-OpenChamber shortcut buttons: one click sends a frequent command/snippet to the current session. Work Status section only, no standalone panel.
+Shortcut buttons for your frequent prompts: one click sends a command or a snippet body into the current session. Lives in the Work Status area only — no standalone panel, nothing to configure inside.
 
 ## Screenshot
 
 ![Shortcuts status section](docs/screenshot-status.png)
 
+## How it works
+
+You already keep reusable texts as markdown files — opencode snippets and commands. This extension simply turns them into clickable buttons:
+
+1. **You write files where they belong.** A snippet is `~/.config/opencode/snippet/anything.md` with a `description` in the frontmatter and the prompt text as the body. A command is the same kind of file in a `command`/`commands` folder — global or inside your project. Nothing new to learn; the table below lists every location.
+2. **The extension reads them.** On load, on every project switch, automatically every 30 seconds, and whenever you press `↻` (it pulls the latest files from disk), it re-reads all those files and redraws the buttons. The plugin never edits, moves, or deletes your files — it is strictly read-only. No files, no buttons: the zone honestly says `No shortcuts`.
+3. **You click, it lands in the session.** A snippet button sends its body text; a command button sends `/its-name`. The bottom **Auto-send** pill decides whether a click sends immediately (`On`) or just fills the input so you can edit first (`Off`). Each button shows a short preview on hover, and the result line under the timestamp tells you what happened (`Sent to session`, `Reloaded: N shortcuts`, …).
+
+Two small details worth knowing: buttons are colored by name so you can spot yours at a glance, sorted number-aware (`0, 1, 2, 10…`), and capped at 100 — anything over the limit (or an overlong text) is skipped and counted (`skipped N`), never silently sent half-cut.
+
 ## UI
 
 - Shortcut buttons: each button shows only the description (e.g. `0-compare`), never the file name; sorted numeric-aware by description.
 - Auto-send: bottom pill toggle, on = click sends at once, off = fills the input only; persisted in `localStorage`, on by default.
-- `↻`: reloads snippets and commands, acknowledges on the result line (`Reloaded: N shortcuts`); hosts without title-bar controls fall back to the in-zone button.
+- `↻`: pulls the latest snippets and commands from disk, acknowledges on the result line (`Reloaded: N shortcuts`); hosts without title-bar controls fall back to the in-zone button.
 - `Updated HH:MM:SS`: same style as the Git section; action feedback sits below it, red on failure.
-- Limits: at most 100 buttons, labels truncated to 40 chars, bodies over 16000 chars skipped — skipped items are counted (`skipped N`) instead of rendered.
 
 ## Button sources (read-only, never managed here)
 
@@ -47,10 +56,17 @@ For local development, install by folder path (`/home/liaoz/code/openchamber-sho
 
 Approve the `prompt` + `files` + `filesystem` capabilities (reads snippets and config). In the Work Status section list, enable “Shortcuts” and drag it below Git.
 
+To update to a newer version from GitHub: Settings → Extensions offers **Update** once the origin has a higher `version` than your installed copy — after updating, the section reloads itself, nothing to reconfigure.
+
 ## Notes
 
 - `openchamber.contributes.panel` keeps `id`/`name`/`icon` and omits `entry`: the extension has a status section only, no rail panel. Deleting the whole block breaks host manifest parsing (`missing-panel`) and the extension disappears from the list.
 - The status zone re-reads snippets/commands every 30 s, and immediately on project switch.
+
+## Changelog
+
+- **0.4.0** — Full English UI (buttons, hints, README, screenshot). Security hardening: file-name validation against traversal, caps of 100 buttons / 40-char labels / 16000-char bodies with a `skipped` counter, CSP meta on the status page, generic error messages (details go to the console only), dependencies pinned to exact versions.
+- **0.3.0 and earlier** — see git history.
 
 ## Dev / release
 

@@ -39,7 +39,7 @@ button[hidden]{display:none}
 </style>
 <div class="grid" id="g"></div>
 <div class="bar"><span class="cap" title="On: a button click sends to the session at once; off: fills the input only">Auto-send<button class="pill on" id="autosend" role="switch" aria-checked="true" aria-label="Auto-send"><span class="knob"></span></button></span><span class="mut" id="modehint"></span></div>
-<div class="grid"><button class="ref" id="b-refresh" title="Reload snippets and commands" hidden>↻ Reload</button></div>
+<div class="grid"><button class="ref" id="b-refresh" title="Pull the latest snippets and commands from disk" hidden>↻ Reload</button></div>
 <div class="t" id="t"></div>
 <div class="res" id="out"></div>`;
 
