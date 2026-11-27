@@ -67,6 +67,7 @@ const saveAuto = (v: boolean): void => {
 let autoSend = loadAuto();
 
 let lastSig = '';
+let lastSkipped = 0;
 let curDir: string | null = null;
 let hasSession = false;
 let headerControls = false;
@@ -102,9 +103,10 @@ const publishControls = async (): Promise<void> => {
 // 主绘制：命令 + 片段合并按显示名排序，单按钮按底部开关决定发送/填入
 const paint = async (dir: string | null, force = false): Promise<void> => {
   const data = await loadShortcuts(host, dir);
-  const sig = JSON.stringify([data.snippets, data.commands]);
+  const sig = JSON.stringify([data.snippets, data.commands, data.skipped]);
   if (!force && sig === lastSig) return;
   lastSig = sig;
+  lastSkipped = data.skipped;
   const { snippets, commands } = data;
   gridEl.innerHTML = '';
   for (const sc of sortByLabel([...commands, ...snippets])) {
@@ -118,7 +120,7 @@ const paint = async (dir: string | null, force = false): Promise<void> => {
     gridEl.appendChild(b);
   }
   if (gridEl.children.length === 0) gridEl.innerHTML = '<span class="mut">暂无快捷</span>';
-  timeEl.textContent = `上次刷新 ${now()}`;
+  timeEl.textContent = `上次刷新 ${now()}` + (data.skipped ? `，跳过 ${data.skipped}` : '');
   fit();
 };
 
@@ -130,7 +132,7 @@ async function refreshNow(): Promise<void> {
   try {
     await paint(curDir, true);
     const n = gridEl.children.length;
-    say(`已重读：${n === 1 && gridEl.querySelector('.mut') ? 0 : n} 个快捷`);
+    say(`已重读：${n === 1 && gridEl.querySelector('.mut') ? 0 : n} 个快捷` + (lastSkipped ? `，跳过 ${lastSkipped}` : ''));
   } catch (e) {
     say(`重读失败：${(e as Error).message?.slice(0, 40) ?? '未知错误'}`, true);
   } finally {

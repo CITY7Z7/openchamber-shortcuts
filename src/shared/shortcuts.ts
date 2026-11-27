@@ -10,6 +10,7 @@ export type ShortcutData = {
   snippets: Shortcut[];
   commands: Shortcut[];
   hint: string;
+  skipped: number;
 };
 
 // —— 路径常量：全局片段一处，命令分全局 + 项目两组 ——
@@ -26,6 +27,16 @@ const PROJECT_COMMAND_DIRS = [
 ] as const;
 const DRAFT_STARTERS_PATH = '.openchamber/project.json';
 const MAX_DRAFT_STARTERS = 30;
+
+// UI-лимиты (основания — константы SDK: GUEST_COMPOSE_TEXT_MAX=16000,
+// GUEST_ACTION_LABEL_MAX=40; индустрия: тулбары держат ≤50–100 видимых кнопок)
+export const MAX_SHORTCUTS_TOTAL = 100;
+export const MAX_LABEL_LEN = 40;
+export const MAX_TEXT_LEN = 16_000;
+
+// Label только для показа → обрезаем с …, семантику не ломает
+export const truncateLabel = (label: string): string =>
+  label.length <= MAX_LABEL_LEN ? label : `${label.slice(0, MAX_LABEL_LEN - 1)}…`;
 
 // 不同按钮不同色：按名 FNV-1a 取色，深浅主题都可读
 const PALETTE = ['#3b82f6', '#8b5cf6', '#22c55e', '#f59e0b', '#ef4444', '#06b6d4', '#ec4899'];
@@ -89,17 +100,22 @@ export const loadShortcuts = async (host: HostClient, projectDir: string | null)
   const snippets: Shortcut[] = [];
   const commands: Shortcut[] = [];
   const seen = new Set<string>();
+  let skipped = 0;
   // 文件名 → 显示名：给 draftStarters 反查描述用
   const descByName = new Map<string, string>();
 
-  // 1. 片段库：发正文
+  // 1. 片段库：发正文（超长正文 скипаем — SDK всё равно отрежет до GUEST_COMPOSE_TEXT_MAX）
   for (const f of await listMd(host, GLOBAL_SNIPPET_DIR)) {
     const c = await readText(host, `${GLOBAL_SNIPPET_DIR}/${f}`);
     if (c === null) continue;
     const body = bodyOf(c);
     if (!body) continue;
+    if (body.length > MAX_TEXT_LEN) {
+      skipped += 1;
+      continue;
+    }
     const name = f.replace(/\.md$/, '');
-    const label = frontDescription(c) ?? name;
+    const label = truncateLabel(frontDescription(c) ?? name);
     const key = `snip:${body}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -114,7 +130,7 @@ export const loadShortcuts = async (host: HostClient, projectDir: string | null)
       const c = await readText(host, `${d}/${f}`);
       if (c === null) continue;
       const name = f.replace(/\.md$/, '');
-      const label = frontDescription(c) ?? name;
+      const label = truncateLabel(frontDescription(c) ?? name);
       descByName.set(name, label);
       const key = `cmd:/${name}`;
       if (seen.has(key)) continue;
@@ -131,24 +147,33 @@ export const loadShortcuts = async (host: HostClient, projectDir: string | null)
       if (Array.isArray(cfg.draftStarters)) {
         for (const s of cfg.draftStarters.slice(0, MAX_DRAFT_STARTERS)) {
           if (typeof s?.name !== 'string' || !s.name) continue;
+          if (`/${s.name}`.length > MAX_TEXT_LEN) {
+            skipped += 1;
+            continue;
+          }
           const key = `cmd:/${s.name}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          commands.unshift({ label: descByName.get(s.name) ?? s.name, text: `/${s.name}` });
+          commands.unshift({ label: truncateLabel(descByName.get(s.name) ?? s.name), text: `/${s.name}` });
         }
       }
     } catch { /* 无文件照常用上面两类 */ }
   }
 
+  // Общий кап: режем по merged-сортировке, чтобы сохранить порядок показа
+  const snippetRefs = new Set(snippets);
+  const merged = sortByLabel([...snippets, ...commands]);
+  const kept = merged.slice(0, MAX_SHORTCUTS_TOTAL);
+  skipped += merged.length - kept.length;
   const sorted = {
-    snippets: sortByLabel(snippets),
-    commands: sortByLabel(commands),
+    snippets: kept.filter((s) => snippetRefs.has(s)),
+    commands: kept.filter((s) => !snippetRefs.has(s)),
   };
   const total = sorted.snippets.length + sorted.commands.length;
   const hint = total === 0
     ? '无可用快捷：片段放 ~/.config/opencode/snippet/*.md，命令放 command/ 或本仓 draftStarters'
     : '来自 opencode 片段/命令与本仓 draftStarters，去各自位置管理';
-  return { ...sorted, hint };
+  return { ...sorted, hint, skipped };
 };
 
 // 一键提交到当前会话；无会话只提示不建（建会话走不通已移除）
