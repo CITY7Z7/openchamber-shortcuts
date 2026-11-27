@@ -195,7 +195,8 @@ export const fire = async (
       await host.prompt({ text });
       say('已填入输入框，未自动发送');
     } catch (e) {
-      say(isNoSession(e) ? '先打开或新建一个会话再点' : `请求失败：${codeOf(e)}`);
+      say(isNoSession(e) ? '先打开或新建一个会话再点' : isHostError(e) ? `请求失败：${e.code}` : '请求失败');
+      if (!isHostError(e)) console.debug(e);
     }
     return;
   }
@@ -210,7 +211,8 @@ export const fire = async (
     await host.prompt({ text }).catch(() => undefined);
   } catch (e) {
     if (!isHostError(e)) {
-      say(String(e));
+      say('请求失败');
+      console.debug(e);
       return;
     }
     if (e.code === 'NO_SESSION') {
@@ -226,7 +228,6 @@ export const fire = async (
   }
 };
 
-// —— 错误归一：宿主错误取 code，其余取原文 ——
+// —— 错误归一：宿主错误取 code（已知 enum），其余只 в консоль ——
 const isHostError = (e: unknown): e is HostRequestError => e instanceof HostRequestError;
 const isNoSession = (e: unknown): boolean => isHostError(e) && e.code === 'NO_SESSION';
-const codeOf = (e: unknown): string => ((e as { code?: string }).code ?? e) as string;
