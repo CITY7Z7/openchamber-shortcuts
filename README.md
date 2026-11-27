@@ -53,11 +53,14 @@ https://github.com/xcvsfsd/openchamber-shortcuts
 ## 开发/发版
 
 ```bash
+bun install --frozen-lockfile
 bun run typecheck
 bun run build
 ```
 
 改完 `bun run build`，升 `package.json` version，提交 built 文件（`status/main.js` + `status/index.html` 必须提交，宿主不构建）。
+
+发版前：`git status --porcelain status/` 为空（改了 `src/` 没 `build` 不发）。依赖已 pin 精确版本（无 `^`），只手动升级；升级后看 `@openchamber/sdk` 的 diff（重点 `dist/host.js`），并查安装钩子（`scripts` 里无 `preinstall/postinstall`）。
 
 ## License
 
