@@ -106,7 +106,10 @@ const fit = (): void => {
 // Title-bar reload button; hosts without support fall back to the in-zone button
 const publishControls = async (): Promise<void> => {
   try {
-    await host.setStatusControls([{ kind: 'button', id: 'refresh', label: '↻ Reload' }]);
+    // Title-bar controls expose only `label` (schema is strict, no tooltip field),
+    // and the host echoes it on hover — so the label stays a bare glyph.
+    // The real explanation lives in the in-zone button's `title`.
+    await host.setStatusControls([{ kind: 'button', id: 'refresh', label: '↻' }]);
     headerControls = true;
     refreshBtn.hidden = true;
   } catch {
