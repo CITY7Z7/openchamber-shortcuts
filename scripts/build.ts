@@ -26,6 +26,9 @@ for (const target of TARGETS) {
   console.log(`${target.out}  ${(artifact.size / 1024).toFixed(1)} KB`);
   await writeFile(
     resolve(target.html),
-    '<!doctype html>\n<html>\n  <head>\n    <meta charset="utf-8" />\n    <meta name="viewport" content="width=device-width, initial-scale=1" />\n    <title>快捷命令</title>\n  </head>\n  <body>\n    <div id="root"></div>\n    <script src="main.js?v=' + stamp + '"></script>\n  </body>\n</html>\n',
+    // CSP через meta (заголовки ставит хост, их тут нет): скрипты только 'self',
+    // style 'unsafe-inline' обязателен — main.ts инжектит <style> и ставит inline-стили кнопок.
+    // frame-ancestors в meta игнорируется — embedding контролирует хост.
+    '<!doctype html>\n<html>\n  <head>\n    <meta charset="utf-8" />\n    <meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'self\'; style-src \'unsafe-inline\'; img-src \'none\'; connect-src \'none\'; base-uri \'none\'; form-action \'none\'" />\n    <meta name="viewport" content="width=device-width, initial-scale=1" />\n    <title>快捷命令</title>\n  </head>\n  <body>\n    <div id="root"></div>\n    <script src="main.js?v=' + stamp + '"></script>\n  </body>\n</html>\n',
   );
 }
