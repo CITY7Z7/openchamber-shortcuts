@@ -49,10 +49,10 @@ Manage each at its own place (snippets/commands are md files, starters via Setti
 Settings → Extensions → paste the Git URL to add:
 
 ```text
-https://github.com/xcvsfsd/openchamber-shortcuts
+https://github.com/CITY7Z7/openchamber-shortcuts
 ```
 
-For local development, install by folder path (`/home/liaoz/code/openchamber-shortcuts`).
+For local development, install by folder path (your local clone of this repo).
 
 Approve the `prompt` + `files` + `filesystem` capabilities (reads snippets and config). In the Work Status section list, enable “Shortcuts” and drag it below Git.
 
