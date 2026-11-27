@@ -22,6 +22,7 @@ Two small details worth knowing: buttons are colored by name so you can spot you
 - Auto-send: bottom pill toggle, on = click sends at once, off = fills the input only; persisted in `localStorage`, on by default.
 - `↻`: pulls the latest snippets and commands from disk, acknowledges on the result line (`Reloaded: N shortcuts`); hosts without title-bar controls fall back to the in-zone button.
 - `+ New`: creates a snippet without leaving the section — the name becomes the button, the text is what the button sends. Saved as a standard file in `~/.config/opencode/snippet/` (same bytes as a hand-written one), never overwrites an existing name.
+- `Edit`: toggle edit mode — a click then loads the snippet into the form instead of sending it. `Save snippet` rewrites the same file, `Delete` removes the button from the list (the host has no file-delete API, so the `.md` stays on disk with an emptied body — delete the file by hand for a full cleanup). Commands and draft starters stay read-only files/settings as before.
 - `Updated HH:MM:SS`: same style as the Git section; action feedback sits below it, red on failure.
 
 ## Button sources (read-only, never managed here)
@@ -67,6 +68,7 @@ To update to a newer version from GitHub: Settings → Extensions offers **Updat
 
 ## Changelog
 
+- **0.6.0** — `Edit` mode: change a snippet's name/text or remove it from the list without leaving the section (same file rewritten in place; removal empties the file since the host has no delete API).
 - **0.5.0** — `+ New`: create snippets from inside the section (standard `~/.config/opencode/snippet/` files, no overwrite).
 - **0.4.0** — Full English UI (buttons, hints, README, screenshot). Security hardening: file-name validation against traversal, caps of 100 buttons / 40-char labels / 16000-char bodies with a `skipped` counter, CSP meta on the status page, generic error messages (details go to the console only), dependencies pinned to exact versions.
 - **0.3.0 and earlier** — see git history.

@@ -2,7 +2,7 @@
 // The title bar holds the reload button; older hosts without title controls fall back to the in-zone button.
 import { connectHost } from '@openchamber/sdk';
 import { applyHostReady } from '@openchamber/sdk/ui';
-import { loadShortcuts, saveSnippet, fire, colorFor, sortByLabel } from '../shared/shortcuts.ts';
+import { loadShortcuts, readSnippet, saveSnippet, buildSnippetFile, fire, colorFor, sortByLabel } from '../shared/shortcuts.ts';
 
 const host = connectHost();
 
@@ -32,6 +32,7 @@ button[hidden]{display:none}
 .pill.on{border-color:var(--primary,#3574f0)}
 .pill.on .knob{left:20px;background:var(--primary,#3574f0);opacity:1}
 .ref{padding:2px 8px;font-size:12px;font-weight:400;background:var(--oc-elevated,inherit)}
+.ref[aria-pressed="true"]{border-color:var(--primary,#3574f0);font-weight:700}
 .fld{display:flex;flex-direction:column;gap:6px}
 .fld[hidden]{display:none}
 .fld input,.fld textarea{font:inherit;font-size:12px;padding:4px 8px;border:1px solid var(--oc-border,#8888);border-radius:8px;background:var(--oc-elevated,inherit);color:inherit;resize:vertical}
@@ -42,8 +43,8 @@ button[hidden]{display:none}
 </style>
 <div class="grid" id="g"></div>
 <div class="bar"><span class="cap" title="On: a button click sends to the session at once; off: fills the input only">Auto-send<button class="pill on" id="autosend" role="switch" aria-checked="true" aria-label="Auto-send"><span class="knob"></span></button></span><span class="mut" id="modehint"></span></div>
-<div class="grid"><button class="ref" id="b-refresh" title="Pull the latest snippets and commands from disk" hidden>↻ Reload</button><button class="ref" id="b-add" title="Create a snippet in the standard library">+ New</button></div>
-<div class="fld" id="f" hidden><input id="f-name" maxlength="120" placeholder="Button name" aria-label="Button name" /><textarea id="f-body" rows="3" placeholder="Snippet text — sent to the session on click" aria-label="Snippet text"></textarea><div class="grid"><button class="ref" id="f-save">Save snippet</button><button class="ref" id="f-cancel">Cancel</button></div></div>
+<div class="grid"><button class="ref" id="b-refresh" title="Pull the latest snippets and commands from disk" hidden>↻ Reload</button><button class="ref" id="b-add" title="Create a snippet in the standard library">+ New</button><button class="ref" id="b-edit" aria-pressed="false" title="Edit or remove a snippet">Edit</button></div>
+<div class="fld" id="f" hidden><input id="f-name" maxlength="120" placeholder="Button name" aria-label="Button name" /><textarea id="f-body" rows="3" placeholder="Snippet text — sent to the session on click" aria-label="Snippet text"></textarea><div class="grid"><button class="ref" id="f-save">Save snippet</button><button class="ref" id="f-del" hidden>Delete</button><button class="ref" id="f-cancel">Cancel</button></div></div>
 <div class="t" id="t"></div>
 <div class="res" id="out"></div>`;
 
@@ -56,7 +57,9 @@ const formEl = document.querySelector('#f') as HTMLElement;
 const nameEl = document.querySelector('#f-name') as HTMLInputElement;
 const bodyEl = document.querySelector('#f-body') as HTMLTextAreaElement;
 const saveBtn = document.querySelector('#f-save') as HTMLButtonElement;
+const delBtn = document.querySelector('#f-del') as HTMLButtonElement;
 const cancelBtn = document.querySelector('#f-cancel') as HTMLButtonElement;
+const editBtn = document.querySelector('#b-edit') as HTMLButtonElement;
 const autoBtn = document.querySelector('#autosend') as HTMLButtonElement;
 const modeHint = document.querySelector('#modehint') as HTMLElement;
 
@@ -78,6 +81,8 @@ let autoSend = loadAuto();
 
 let lastSig = '';
 let lastSkipped = 0;
+let editMode = false;
+let editingPath: string | null = null;
 let curDir: string | null = null;
 let hasSession = false;
 let headerControls = false;
@@ -126,7 +131,7 @@ const paint = async (dir: string | null, force = false): Promise<void> => {
     b.style.background = `color-mix(in srgb, ${c} 16%, transparent)`;
     b.textContent = sc.label;
     b.title = sc.text.length > 200 ? sc.text.slice(0, 200) : sc.text;
-    b.onclick = () => void fire(host, sc.text, (t) => say(t), hasSession, autoSend);
+    b.onclick = () => void (editMode ? openEditor(sc) : fire(host, sc.text, (t) => say(t), hasSession, autoSend));
     gridEl.appendChild(b);
   }
   if (gridEl.children.length === 0) gridEl.innerHTML = '<span class="mut">No shortcuts</span>';
@@ -153,19 +158,53 @@ async function refreshNow(): Promise<void> {
 
 refreshBtn.onclick = () => void refreshNow();
 
-// New-snippet form: writes a standard library file, then repaints so the button appears
+// New-snippet form: writes a standard library file, then repaints so the button appears.
+// In edit mode it reuses the same form bound to an existing file, plus Delete.
 const setForm = (open: boolean): void => {
   formEl.hidden = !open;
   addBtn.hidden = open;
-  if (open) nameEl.focus();
+  editBtn.hidden = open;
+  if (!open) {
+    editingPath = null;
+    delBtn.hidden = true;
+  } else {
+    delBtn.hidden = editingPath === null;
+    nameEl.focus();
+  }
   fit();
+};
+
+// Edit mode: a click loads the snippet into the form instead of sending it
+async function openEditor(sc: { label: string; text: string; file?: string }): Promise<void> {
+  if (!sc.file) {
+    say('Only snippets can be edited here');
+    return;
+  }
+  say('Loading…');
+  const data = await readSnippet(host, sc.file).catch(() => null);
+  if (!data) {
+    say('Load failed', true);
+    return;
+  }
+  editingPath = sc.file;
+  nameEl.value = data.label;
+  bodyEl.value = data.body;
+  setForm(true);
+}
+editBtn.onclick = () => {
+  editMode = !editMode;
+  editBtn.setAttribute('aria-pressed', String(editMode));
+  editingPath = null;
+  setForm(false);
+  say(editMode ? 'Edit mode: click a snippet to edit it' : 'Edit mode off');
+  void paint(curDir, true);
 };
 addBtn.onclick = () => setForm(true);
 cancelBtn.onclick = () => setForm(false);
 saveBtn.onclick = () => void (async () => {
   saveBtn.disabled = true;
   try {
-    const ok = await saveSnippet(host, nameEl.value, bodyEl.value, (t, bad) => say(t, !!bad));
+    const ok = await saveSnippet(host, nameEl.value, bodyEl.value, (t, bad) => say(t, !!bad), editingPath ?? undefined);
     if (!ok) return;
     const label = nameEl.value.trim();
     nameEl.value = '';
@@ -175,6 +214,27 @@ saveBtn.onclick = () => void (async () => {
     say(`Saved: ${label}`);
   } finally {
     saveBtn.disabled = false;
+    fit();
+  }
+})();
+delBtn.onclick = () => void (async () => {
+  if (!editingPath) return;
+  delBtn.disabled = true;
+  try {
+    // No file-delete API on the host: empty the body so the button disappears.
+    // The .md stays on disk — delete it by hand for a full cleanup.
+    await host.writeFile(editingPath, buildSnippetFile(nameEl.value, ''));
+    const label = nameEl.value.trim();
+    nameEl.value = '';
+    bodyEl.value = '';
+    setForm(false);
+    await paint(curDir, true);
+    say(`Removed: ${label} (empty file left in the library)`);
+  } catch (e) {
+    say('Request failed', true);
+    console.debug(e);
+  } finally {
+    delBtn.disabled = false;
     fit();
   }
 })();

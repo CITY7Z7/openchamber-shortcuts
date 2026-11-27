@@ -4,7 +4,7 @@
 // 3. this repo's .openchamber/project.json draftStarters — shows description when matched, else the name, sends /name
 import { HostRequestError, type HostClient } from '@openchamber/sdk';
 
-export type Shortcut = { label: string; text: string };
+export type Shortcut = { label: string; text: string; file?: string };
 
 export type ShortcutData = {
   snippets: Shortcut[];
@@ -100,12 +100,14 @@ const readText = async (host: HostClient, path: string): Promise<string | null> 
 export const buildSnippetFile = (label: string, body: string): string =>
   `---\ndescription: "${label.replace(/"/g, '').trim()}"\n---\n${body.trim()}\n`;
 
-// Save a user-typed snippet into the standard library; never overwrites
+// Save a user-typed snippet into the standard library; never overwrites.
+// into: edit an existing file in place (keeps its name) instead of creating one
 export const saveSnippet = async (
   host: HostClient,
   rawName: string,
   rawBody: string,
   say: (t: string, bad?: boolean) => void,
+  into?: string,
 ): Promise<boolean> => {
   const label = rawName.trim();
   const body = rawBody.trim();
@@ -126,14 +128,16 @@ export const saveSnippet = async (
     say('Bad name: avoid / and \\', true);
     return false;
   }
-  const path = `${GLOBAL_SNIPPET_DIR}/${file}`;
-  try {
-    const st = await host.stat(path);
-    if (st.kind !== 'missing') {
-      say('A snippet with this name already exists', true);
-      return false;
-    }
-  } catch { /* stat failed: let writeFile decide */ }
+  const path = into ?? `${GLOBAL_SNIPPET_DIR}/${file}`;
+  if (!into) {
+    try {
+      const st = await host.stat(path);
+      if (st.kind !== 'missing') {
+        say('A snippet with this name already exists', true);
+        return false;
+      }
+    } catch { /* stat failed: let writeFile decide */ }
+  }
   try {
     await host.writeFile(path, buildSnippetFile(label, body));
   } catch (e) {
@@ -146,6 +150,16 @@ export const saveSnippet = async (
     return false;
   }
   return true;
+};
+
+// Full (untruncated) label + body for the editor; null when unreadable or empty
+export const readSnippet = async (host: HostClient, file: string): Promise<{ label: string; body: string } | null> => {
+  const c = await readText(host, file);
+  if (c === null) return null;
+  const body = bodyOf(c);
+  if (!body) return null;
+  const name = file.split('/').pop()?.replace(/\.md$/, '') ?? file;
+  return { label: frontDescription(c) ?? name, body };
 };
 
 export const loadShortcuts = async (host: HostClient, projectDir: string | null): Promise<ShortcutData> => {
@@ -171,7 +185,7 @@ export const loadShortcuts = async (host: HostClient, projectDir: string | null)
     const key = `snip:${body}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    snippets.push({ label, text: body });
+    snippets.push({ label, text: body, file: `${GLOBAL_SNIPPET_DIR}/${f}` });
     descByName.set(name, label);
   }
 
