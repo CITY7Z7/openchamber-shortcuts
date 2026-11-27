@@ -2,7 +2,7 @@
 // The title bar holds the reload button; older hosts without title controls fall back to the in-zone button.
 import { connectHost } from '@openchamber/sdk';
 import { applyHostReady } from '@openchamber/sdk/ui';
-import { loadShortcuts, readSnippet, saveSnippet, buildSnippetFile, fire, colorFor, sortByLabel } from '../shared/shortcuts.ts';
+import { loadShortcuts, readSnippet, saveSnippet, fire, colorFor, sortByLabel } from '../shared/shortcuts.ts';
 
 const host = connectHost();
 
@@ -44,7 +44,7 @@ button[hidden]{display:none}
 <div class="grid" id="g"></div>
 <div class="bar"><span class="cap" title="On: a button click sends to the session at once; off: fills the input only">Auto-send<button class="pill on" id="autosend" role="switch" aria-checked="true" aria-label="Auto-send"><span class="knob"></span></button></span><span class="mut" id="modehint"></span></div>
 <div class="grid"><button class="ref" id="b-refresh" title="Pull the latest snippets and commands from disk" hidden>↻ Reload</button><button class="ref" id="b-add" title="Create a snippet in the standard library">+ New</button><button class="ref" id="b-edit" aria-pressed="false" title="Edit or remove a snippet">Edit</button></div>
-<div class="fld" id="f" hidden><input id="f-name" maxlength="120" placeholder="Button name" aria-label="Button name" /><textarea id="f-body" rows="3" placeholder="Snippet text — sent to the session on click" aria-label="Snippet text"></textarea><div class="grid"><button class="ref" id="f-save">Save snippet</button><button class="ref" id="f-del" hidden>Delete</button><button class="ref" id="f-cancel">Cancel</button></div></div>
+<div class="fld" id="f" hidden><input id="f-name" maxlength="120" placeholder="Button name" aria-label="Button name" /><textarea id="f-body" rows="3" placeholder="Snippet text — sent to the session on click" aria-label="Snippet text"></textarea><div class="grid"><button class="ref" id="f-save">Save snippet</button><button class="ref" id="f-cancel">Cancel</button></div></div>
 <div class="t" id="t"></div>
 <div class="res" id="out"></div>`;
 
@@ -57,7 +57,6 @@ const formEl = document.querySelector('#f') as HTMLElement;
 const nameEl = document.querySelector('#f-name') as HTMLInputElement;
 const bodyEl = document.querySelector('#f-body') as HTMLTextAreaElement;
 const saveBtn = document.querySelector('#f-save') as HTMLButtonElement;
-const delBtn = document.querySelector('#f-del') as HTMLButtonElement;
 const cancelBtn = document.querySelector('#f-cancel') as HTMLButtonElement;
 const editBtn = document.querySelector('#b-edit') as HTMLButtonElement;
 const autoBtn = document.querySelector('#autosend') as HTMLButtonElement;
@@ -162,16 +161,14 @@ async function refreshNow(): Promise<void> {
 refreshBtn.onclick = () => void refreshNow();
 
 // New-snippet form: writes a standard library file, then repaints so the button appears.
-// In edit mode it reuses the same form bound to an existing file, plus Delete.
+// In edit mode it reuses the same form bound to an existing file.
 const setForm = (open: boolean): void => {
   formEl.hidden = !open;
   addBtn.hidden = open;
   editBtn.hidden = open;
   if (!open) {
     editingPath = null;
-    delBtn.hidden = true;
   } else {
-    delBtn.hidden = editingPath === null;
     nameEl.focus();
   }
   fit();
@@ -217,27 +214,6 @@ saveBtn.onclick = () => void (async () => {
     say(`Saved: ${label}`);
   } finally {
     saveBtn.disabled = false;
-    fit();
-  }
-})();
-delBtn.onclick = () => void (async () => {
-  if (!editingPath) return;
-  delBtn.disabled = true;
-  try {
-    // No file-delete API on the host: empty the body so the button disappears.
-    // The .md stays on disk — delete it by hand for a full cleanup.
-    await host.writeFile(editingPath, buildSnippetFile(nameEl.value, ''));
-    const label = nameEl.value.trim();
-    nameEl.value = '';
-    bodyEl.value = '';
-    setForm(false);
-    await paint(curDir, true);
-    say(`Removed: ${label} (empty file left in the library)`);
-  } catch (e) {
-    say('Request failed', true);
-    console.debug(e);
-  } finally {
-    delBtn.disabled = false;
     fit();
   }
 })();
