@@ -96,6 +96,58 @@ const readText = async (host: HostClient, path: string): Promise<string | null> 
   }
 };
 
+// Snippet file bytes: identical to a hand-written library file
+export const buildSnippetFile = (label: string, body: string): string =>
+  `---\ndescription: "${label.replace(/"/g, '').trim()}"\n---\n${body.trim()}\n`;
+
+// Save a user-typed snippet into the standard library; never overwrites
+export const saveSnippet = async (
+  host: HostClient,
+  rawName: string,
+  rawBody: string,
+  say: (t: string, bad?: boolean) => void,
+): Promise<boolean> => {
+  const label = rawName.trim();
+  const body = rawBody.trim();
+  if (!label) {
+    say('Name the button first', true);
+    return false;
+  }
+  if (!body) {
+    say('Snippet text is empty', true);
+    return false;
+  }
+  if (body.length > MAX_TEXT_LEN) {
+    say(`Snippet too long (max ${MAX_TEXT_LEN} chars)`, true);
+    return false;
+  }
+  const file = label.endsWith('.md') ? label : `${label}.md`;
+  if (!isSafeMdName(file)) {
+    say('Bad name: avoid / and \\', true);
+    return false;
+  }
+  const path = `${GLOBAL_SNIPPET_DIR}/${file}`;
+  try {
+    const st = await host.stat(path);
+    if (st.kind !== 'missing') {
+      say('A snippet with this name already exists', true);
+      return false;
+    }
+  } catch { /* stat failed: let writeFile decide */ }
+  try {
+    await host.writeFile(path, buildSnippetFile(label, body));
+  } catch (e) {
+    if (!isHostError(e)) {
+      say('Request failed');
+      console.debug(e);
+      return false;
+    }
+    say(`Save failed: ${e.code}`, true);
+    return false;
+  }
+  return true;
+};
+
 export const loadShortcuts = async (host: HostClient, projectDir: string | null): Promise<ShortcutData> => {
   const snippets: Shortcut[] = [];
   const commands: Shortcut[] = [];

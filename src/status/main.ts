@@ -2,7 +2,7 @@
 // The title bar holds the reload button; older hosts without title controls fall back to the in-zone button.
 import { connectHost } from '@openchamber/sdk';
 import { applyHostReady } from '@openchamber/sdk/ui';
-import { loadShortcuts, fire, colorFor, sortByLabel } from '../shared/shortcuts.ts';
+import { loadShortcuts, saveSnippet, fire, colorFor, sortByLabel } from '../shared/shortcuts.ts';
 
 const host = connectHost();
 
@@ -32,6 +32,8 @@ button[hidden]{display:none}
 .pill.on{border-color:var(--primary,#3574f0)}
 .pill.on .knob{left:20px;background:var(--primary,#3574f0);opacity:1}
 .ref{padding:2px 8px;font-size:12px;font-weight:400;background:var(--oc-elevated,inherit)}
+.fld{display:flex;flex-direction:column;gap:6px}
+.fld input,.fld textarea{font:inherit;font-size:12px;padding:4px 8px;border:1px solid var(--oc-border,#8888);border-radius:8px;background:var(--oc-elevated,inherit);color:inherit;resize:vertical}
 .mut{font-size:12px;opacity:.7}
 .t{white-space:normal;word-break:break-all;font-size:11px;opacity:.75;font-variant-numeric:tabular-nums}
 .res{white-space:normal;word-break:break-all;font-size:11px;opacity:.75}
@@ -39,7 +41,8 @@ button[hidden]{display:none}
 </style>
 <div class="grid" id="g"></div>
 <div class="bar"><span class="cap" title="On: a button click sends to the session at once; off: fills the input only">Auto-send<button class="pill on" id="autosend" role="switch" aria-checked="true" aria-label="Auto-send"><span class="knob"></span></button></span><span class="mut" id="modehint"></span></div>
-<div class="grid"><button class="ref" id="b-refresh" title="Pull the latest snippets and commands from disk" hidden>↻ Reload</button></div>
+<div class="grid"><button class="ref" id="b-refresh" title="Pull the latest snippets and commands from disk" hidden>↻ Reload</button><button class="ref" id="b-add" title="Create a snippet in the standard library">+ New</button></div>
+<div class="fld" id="f" hidden><input id="f-name" maxlength="120" placeholder="Button name" aria-label="Button name" /><textarea id="f-body" rows="3" placeholder="Snippet text — sent to the session on click" aria-label="Snippet text"></textarea><div class="grid"><button class="ref" id="f-save">Save snippet</button><button class="ref" id="f-cancel">Cancel</button></div></div>
 <div class="t" id="t"></div>
 <div class="res" id="out"></div>`;
 
@@ -47,6 +50,12 @@ const gridEl = document.querySelector('#g') as HTMLElement;
 const resultEl = document.querySelector('#out') as HTMLElement;
 const timeEl = document.querySelector('#t') as HTMLElement;
 const refreshBtn = document.querySelector('#b-refresh') as HTMLButtonElement;
+const addBtn = document.querySelector('#b-add') as HTMLButtonElement;
+const formEl = document.querySelector('#f') as HTMLElement;
+const nameEl = document.querySelector('#f-name') as HTMLInputElement;
+const bodyEl = document.querySelector('#f-body') as HTMLTextAreaElement;
+const saveBtn = document.querySelector('#f-save') as HTMLButtonElement;
+const cancelBtn = document.querySelector('#f-cancel') as HTMLButtonElement;
 const autoBtn = document.querySelector('#autosend') as HTMLButtonElement;
 const modeHint = document.querySelector('#modehint') as HTMLElement;
 
@@ -142,6 +151,32 @@ async function refreshNow(): Promise<void> {
 }
 
 refreshBtn.onclick = () => void refreshNow();
+
+// New-snippet form: writes a standard library file, then repaints so the button appears
+const setForm = (open: boolean): void => {
+  formEl.hidden = !open;
+  addBtn.hidden = open;
+  if (open) nameEl.focus();
+  fit();
+};
+addBtn.onclick = () => setForm(true);
+cancelBtn.onclick = () => setForm(false);
+saveBtn.onclick = () => void (async () => {
+  saveBtn.disabled = true;
+  try {
+    const ok = await saveSnippet(host, nameEl.value, bodyEl.value, (t, bad) => say(t, !!bad));
+    if (!ok) return;
+    const label = nameEl.value.trim();
+    nameEl.value = '';
+    bodyEl.value = '';
+    setForm(false);
+    await paint(curDir, true);
+    say(`Saved: ${label}`);
+  } finally {
+    saveBtn.disabled = false;
+    fit();
+  }
+})();
 
 // Bottom pill toggle: switch auto-send vs fill-only, persisted + acknowledged
 const syncAutoHint = (): void => {

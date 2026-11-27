@@ -21,6 +21,7 @@ Two small details worth knowing: buttons are colored by name so you can spot you
 - Shortcut buttons: each button shows only the description (e.g. `0-compare`), never the file name; sorted numeric-aware by description.
 - Auto-send: bottom pill toggle, on = click sends at once, off = fills the input only; persisted in `localStorage`, on by default.
 - `↻`: pulls the latest snippets and commands from disk, acknowledges on the result line (`Reloaded: N shortcuts`); hosts without title-bar controls fall back to the in-zone button.
+- `+ New`: creates a snippet without leaving the section — the name becomes the button, the text is what the button sends. Saved as a standard file in `~/.config/opencode/snippet/` (same bytes as a hand-written one), never overwrites an existing name.
 - `Updated HH:MM:SS`: same style as the Git section; action feedback sits below it, red on failure.
 
 ## Button sources (read-only, never managed here)
@@ -65,6 +66,7 @@ To update to a newer version from GitHub: Settings → Extensions offers **Updat
 
 ## Changelog
 
+- **0.5.0** — `+ New`: create snippets from inside the section (standard `~/.config/opencode/snippet/` files, no overwrite).
 - **0.4.0** — Full English UI (buttons, hints, README, screenshot). Security hardening: file-name validation against traversal, caps of 100 buttons / 40-char labels / 16000-char bodies with a `skipped` counter, CSP meta on the status page, generic error messages (details go to the console only), dependencies pinned to exact versions.
 - **0.3.0 and earlier** — see git history.
 
