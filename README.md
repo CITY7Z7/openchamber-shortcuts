@@ -68,6 +68,7 @@ To update to a newer version from GitHub: Settings → Extensions offers **Updat
 
 ## Changelog
 
+- **0.7.1** — Reload without hover hints: title-bar control removed (host echoes its label, schema has no tooltip field), in-zone button keeps its `↻ Reload` caption with no tooltip.
 - **0.7.0** — Removed `Delete` (host has no file-delete API; emptying the file was a crutch). `Edit` keeps rewriting the file in place; removal = delete the `.md` by hand.
 - **0.6.0** — `Edit` mode: change a snippet's name/text without leaving the section (same file rewritten in place).
 - **0.5.0** — `+ New`: create snippets from inside the section (standard `~/.config/opencode/snippet/` files, no overwrite).

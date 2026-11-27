@@ -10,11 +10,6 @@ const host = connectHost();
 const AUTO_KEY = 'oc-shortcuts-autosend'; // bottom toggle persistence, on by default
 const REFRESH_INTERVAL_MS = 30_000; // status zone re-reads snippets/commands every 30 s
 
-// Title-bar control callbacks must register synchronously; handlers are declared below
-host.onStatusControl((e) => {
-  if (e.id === 'refresh') void refreshNow();
-});
-
 const root = document.querySelector<HTMLElement>('#root');
 if (!root) throw new Error('Missing #root');
 
@@ -43,7 +38,7 @@ button[hidden]{display:none}
 </style>
 <div class="grid" id="g"></div>
 <div class="bar"><span class="cap" title="On: a button click sends to the session at once; off: fills the input only">Auto-send<button class="pill on" id="autosend" role="switch" aria-checked="true" aria-label="Auto-send"><span class="knob"></span></button></span><span class="mut" id="modehint"></span></div>
-<div class="grid"><button class="ref" id="b-refresh" title="Pull the latest snippets and commands from disk" hidden>↻ Reload</button><button class="ref" id="b-add" title="Create a snippet in the standard library">+ New</button><button class="ref" id="b-edit" aria-pressed="false" title="Edit or remove a snippet">Edit</button></div>
+<div class="grid"><button class="ref" id="b-refresh" hidden>↻ Reload</button><button class="ref" id="b-add" title="Create a snippet in the standard library">+ New</button><button class="ref" id="b-edit" aria-pressed="false" title="Edit or remove a snippet">Edit</button></div>
 <div class="fld" id="f" hidden><input id="f-name" maxlength="120" placeholder="Button name" aria-label="Button name" /><textarea id="f-body" rows="3" placeholder="Snippet text — sent to the session on click" aria-label="Snippet text"></textarea><div class="grid"><button class="ref" id="f-save">Save snippet</button><button class="ref" id="f-cancel">Cancel</button></div></div>
 <div class="t" id="t"></div>
 <div class="res" id="out"></div>`;
@@ -84,7 +79,6 @@ let editMode = false;
 let editingPath: string | null = null;
 let curDir: string | null = null;
 let hasSession = false;
-let headerControls = false;
 
 const now = (): string => new Date().toTimeString().slice(0, 8);
 
@@ -100,21 +94,6 @@ const say = (text: string, bad = false): void => {
 const fit = (): void => {
   const h = Math.ceil(root.getBoundingClientRect().height);
   void host.setHeight(h).catch(() => undefined);
-};
-
-// Title-bar reload button; hosts without support fall back to the in-zone button
-const publishControls = async (): Promise<void> => {
-  try {
-    // Title-bar controls expose only `label` (schema is strict, no tooltip field),
-    // and the host echoes it on hover — so the label stays a bare glyph.
-    // The real explanation lives in the in-zone button's `title`.
-    await host.setStatusControls([{ kind: 'button', id: 'refresh', label: '↻' }]);
-    headerControls = true;
-    refreshBtn.hidden = true;
-  } catch {
-    headerControls = false;
-    refreshBtn.hidden = false;
-  }
 };
 
 // Main paint: commands + snippets merged and sorted by display name; one click sends or fills per the bottom toggle
@@ -245,15 +224,13 @@ host.onReady((ctx) => {
   applyHostReady(ctx, document.documentElement);
   curDir = ctx.directory ?? null;
   hasSession = !!ctx.session;
-  // New hosts put the reload button in the section title bar; older hosts keep the in-zone button
-  if (ctx.features?.statusControls === true) void publishControls();
-  else refreshBtn.hidden = false;
+  // Reload lives in-zone only: title-bar controls echo their label on hover
+  // and the schema offers no tooltip field, so there is no place for a hint there.
+  refreshBtn.hidden = false;
   safePaint(curDir);
 });
 
-// After switching projects the host clears title-bar controls, so re-publish them
 host.onDirectory((next) => {
   curDir = next;
-  if (headerControls) void publishControls();
   safePaint(curDir);
 });
