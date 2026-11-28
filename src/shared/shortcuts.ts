@@ -319,25 +319,32 @@ export const loadShortcuts = async (host: HostClient, projectDir: string | null)
   return { ...sorted, hint, skipped };
 };
 
-// One-click send to the current session; no session only hints, never creates one.
+// One-click send to the current session; never creates one, never dead-ends.
 // autoSend=true: send:true sends at once; false: fills the input only (bottom toggle).
 //
 // How it works, step by step:
 // 1. `hasSession` is only a HINT from `onReady`/`onSession` (may be stale —
 //    e.g. the user opened a new chat after the zone loaded). So we NEVER block
-//    on it: we always try `host.prompt()` and let the host be the source of
-//    truth. A stale `false` previously caused bug #1 (new chat: click did
-//    nothing because we returned early with "Open or create a session first"
-//    without even trying to fill the input).
-// 2. Fill path (`send` omitted/false) = replace-compose into the input box.
-//    Per SDK docs compose works even while the session is busy; only a missing
-//    session throws NO_SESSION.
-// 3. Send path (`send:true`) tries auto-send first; when the host answers with
-//    anything but `sent` (e.g. `no-model`, `skipped`) we fall back to a fill
-//    so the text still lands in the input box.
-// 4. Errors: NO_SESSION → hint to open/create a session; SESSION_BUSY on send
-//    → fill for later; other host codes surface as text, unknown errors go to
-//    console only (the zone must never leak internals).
+//    on it: we always try the host and let the host be the source of truth.
+// 2. Two different host calls do the writing, and they are NOT equivalent:
+//    - `prompt({text})` (fill) and `prompt({text, send:true})` (send) both
+//      require an OPEN SESSION. White sheet = no session object yet → the host
+//      answers NO_SESSION and paints its own "Open a session first." toast.
+//      That toast is host chrome, not our result line — hence the recurring
+//      complaint "I see a message" even after the 0.8.0 fix.
+//    - `compose({text, mode:'replace'})` writes the chat composer through the
+//      input store (`useInputStore.setPendingInputText`). It does not send and
+//      is NOT listed under NO_SESSION — it is the session-free path that lands
+//      text on a white sheet. Same `prompt` capability, no re-approval.
+//    So every fill goes through `compose` first, with `prompt` as a fallback
+//    for older hosts that do not know `compose` (UNSUPPORTED).
+// 3. Send path (`send:true`) tries auto-send first; when there is no session
+//    (NO_SESSION), the session is busy (SESSION_BUSY), or the host answers
+//    anything but `sent` (`no-model`, `skipped`, …), we fall back to a compose
+//    fill — the text still lands in the box. A dead-end hint appears only when
+//    compose AND prompt both fail.
+// 4. Errors: other host codes surface as text, unknown errors go to console
+//    only (the zone must never leak internals).
 export const fire = async (
   host: HostClient,
   text: string,
@@ -346,15 +353,24 @@ export const fire = async (
   autoSend = true,
 ): Promise<void> => {
   void hasSession; // hint only, kept for call-site compatibility; the host decides below
+  // Session-free fill: compose writes the composer input even with no session.
+  // Falls back to prompt-fill for hosts that do not know compose yet.
+  const fill = async (): Promise<boolean> => {
+    try {
+      await host.compose({ text, mode: 'replace' });
+      return true;
+    } catch {
+      try {
+        await host.prompt({ text });
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  };
   // Off: fill the input only, never auto-send
   if (!autoSend) {
-    try {
-      await host.prompt({ text });
-      say('Filled into input, not sent');
-    } catch (e) {
-      say(isNoSession(e) ? 'Open or create a session first' : isHostError(e) ? `Request failed: ${e.code}` : 'Request failed');
-      if (!isHostError(e)) console.debug(e);
-    }
+    say((await fill()) ? 'Filled into input, not sent' : 'Open or create a session first');
     return;
   }
   // On: try auto-send first, fall back to fill on failure
@@ -364,21 +380,21 @@ export const fire = async (
       say('Sent to session');
       return;
     }
-    say(`Not sent directly (${r.sent}), filled into input`);
-    await host.prompt({ text }).catch(() => undefined);
+    say((await fill()) ? `Not sent directly (${r.sent}), filled into input` : 'Open or create a session first');
   } catch (e) {
     if (!isHostError(e)) {
       say('Request failed');
       console.debug(e);
       return;
     }
-    if (e.code === 'NO_SESSION') {
-      say('Open or create a session first');
-      return;
-    }
-    if (e.code === 'SESSION_BUSY') {
-      say('Session busy — filled into input for later');
-      await host.prompt({ text }).catch(() => undefined);
+    if (e.code === 'NO_SESSION' || e.code === 'SESSION_BUSY') {
+      // White sheet (no session yet) or a busy session: sending is impossible,
+      // but the text must still land in the box — that was the recurring bug.
+      if (await fill()) {
+        say(e.code === 'NO_SESSION' ? 'Filled into input, not sent (no session yet)' : 'Session busy — filled into input for later');
+      } else {
+        say('Open or create a session first');
+      }
       return;
     }
     say(`${e.code}`);
@@ -387,4 +403,3 @@ export const fire = async (
 
 // Error normalization: host errors surface their code (a known enum), the rest goes to the console only
 const isHostError = (e: unknown): e is HostRequestError => e instanceof HostRequestError;
-const isNoSession = (e: unknown): boolean => isHostError(e) && e.code === 'NO_SESSION';
