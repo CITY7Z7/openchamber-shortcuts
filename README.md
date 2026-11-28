@@ -2,9 +2,11 @@
 
 Shortcut buttons for your frequent prompts: one click sends a command or a snippet body into the current session. Lives in the Work Status area only — no standalone panel, nothing to configure inside.
 
-## Screenshot
+## Screenshots
 
-![Shortcuts status section](docs/screenshot-status.png)
+![Shortcuts with stack chips](docs/screenshot-chips.png)
+
+![Stack filter in action](docs/screenshot-filter.gif)
 
 ## How it works
 
@@ -48,7 +50,7 @@ One library, many stacks: tag files and the zone shows only the current set. Exa
 description: "QA Compose"
 stack: kotlin, compose
 ---
-Ты независимый QA-ревизор ...
+You are an independent QA auditor...
 ```
 
 ```markdown
