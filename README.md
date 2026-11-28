@@ -14,16 +14,17 @@ You already keep reusable texts as markdown files — opencode snippets and comm
 2. **The extension reads them.** On load, on every project switch, automatically every 30 seconds, and whenever you press `↻` (it pulls the latest files from disk), it re-reads all those files and redraws the buttons. The plugin never edits, moves, or deletes your files — it is strictly read-only. No files, no buttons: the zone honestly says `No shortcuts`.
 3. **You click, it lands in the session.** A snippet button sends its body text; a command button sends `/its-name`. The bottom **Auto-send** pill decides whether a click sends immediately (`On`) or just fills the input so you can edit first (`Off`). Each button shows a short preview on hover, and the result line under the timestamp tells you what happened (`Sent to session`, `Reloaded: N shortcuts`, …).
 
-Two small details worth knowing: buttons are colored by name so you can spot yours at a glance, sorted number-aware (`0, 1, 2, 10…`), and capped at 100 — anything over the limit (or an overlong text) is skipped and counted (`skipped N`), never silently sent half-cut.
+Two small details worth knowing: every visible button gets its own hue (positional golden-angle colors, so no two buttons share a color), sorted number-aware (`0, 1, 2, 10…`), and capped at 100 — anything over the limit (or an overlong text) is skipped and counted (`skipped N`), never silently sent half-cut. The timestamp line shows the per-source breakdown (`3 snippets + 2 commands`) so a count mismatch is self-explanatory: buttons are snippets + commands + draft starters, not snippets alone.
 
 ## UI
 
-- Shortcut buttons: each button shows only the description (e.g. `0-compare`), never the file name; sorted numeric-aware by description.
-- Auto-send: bottom pill toggle, on = click sends at once, off = fills the input only; persisted in `localStorage`, on by default.
+- Shortcut buttons: each button shows only the description (e.g. `0-compare`), never the file name; sorted numeric-aware by description; each button has its own distinct hue (positional, not name-hashed, so new buttons never collide).
+- Auto-send: bottom pill toggle, on = click sends at once, off = fills the input only; persisted in `localStorage`, on by default. Clicks always try `host.prompt()` first — even right after opening a new chat — and only show `Open or create a session first` when the host answers `NO_SESSION`; session state is tracked live (`onSession` + `onSessionLifecycle`), so a stale zone never swallows a click.
 - `↻`: pulls the latest snippets and commands from disk, acknowledges on the result line (`Reloaded: N shortcuts`); hosts without title-bar controls fall back to the in-zone button.
 - `+ New`: creates a snippet without leaving the section — the name becomes the button, the text is what the button sends. Saved as a standard file in `~/.config/opencode/snippet/` (same bytes as a hand-written one), never overwrites an existing name.
-- `Edit`: toggle edit mode — a click then loads the snippet into the form instead of sending it. `Save snippet` rewrites the same file. Commands and draft starters stay read-only as before; removing a snippet is done by deleting its `.md` file (the host has no file-delete API).
-- `Updated HH:MM:SS`: same style as the Git section; action feedback sits below it, red on failure.
+- `Edit`: toggle edit mode — a click then loads the snippet into the form instead of sending it. The mode hint (`Edit mode: click a snippet to edit it`) is light-green (`#22c55e`, semibold) for contrast against the red error style. `Save snippet` rewrites the same file. Commands and draft starters stay read-only as before; removing a snippet is done by deleting its `.md` file (the host has no file-delete API).
+- `Stack filter`: one chip row (`All` + one chip per discovered tag), shown only when at least one file declares a `stack`. A tag is a frontmatter line — `stack: kotlin, compose` (or `stacks: [kotlin, android]`, case-insensitive). Untagged files are visible under every filter, so an untagged library behaves exactly as before. The choice is remembered per project directory; `+ New` prefills the tag with the active filter so the button lands in the current set, and `Edit` preserves the tag.
+- `Updated HH:MM:SS · X snippets + Y commands`: same style as the Git section; the breakdown explains why the button count can exceed the snippet count (commands and draft starters add buttons too). Action feedback sits below it, red on failure, green for mode hints.
 
 ## Button sources (read-only, never managed here)
 
@@ -44,6 +45,7 @@ Manage each at its own place (snippets/commands are md files, starters via Setti
 | ---- | ---- | ---- |
 | `label` | `string` | button display (description) |
 | `text` | `string` | content sent on click (body or `/name`) |
+| `stacks` | `string[]` | optional filter tags from frontmatter `stack` (empty = visible under every filter) |
 | `skipped` | `number` | items dropped by limits (oversize + over the 100 cap) |
 
 ## Install
@@ -68,6 +70,8 @@ To update to a newer version from GitHub: Settings → Extensions offers **Updat
 
 ## Changelog
 
+- **0.9.0** — Per-stack button sets (variant A): optional frontmatter `stack: kotlin, compose` (or `stacks: [...]`, case-insensitive) on snippets and commands; a chips row (`All` + tags, hidden when nothing is tagged) filters the grid; untagged files always pass. Choice persisted per project directory, `+ New` prefills the active tag, `Edit` preserves it. `stacks` added to the data shape.
+- **0.8.0** — Fixed dead clicks in a fresh chat (live `onSession`/`onSessionLifecycle` tracking + optimistic `host.prompt()` instead of blocking on a stale `hasSession`; `NO_SESSION` still hints, never crashes). Distinct color per button (positional golden-angle `colorByIndex`, old name-hash `colorFor` kept for compatibility). Edit-mode hint in light-green (`#22c55e`, `.res.ok`). Timestamp and reload lines show the per-source breakdown (`X snippets + Y commands`) to explain count mismatches (buttons = snippets + commands + draft starters).
 - **0.7.1** — Reload without hover hints: title-bar control removed (host echoes its label, schema has no tooltip field), in-zone button keeps its `↻ Reload` caption with no tooltip.
 - **0.7.0** — Removed `Delete` (host has no file-delete API; emptying the file was a crutch). `Edit` keeps rewriting the file in place; removal = delete the `.md` by hand.
 - **0.6.0** — `Edit` mode: change a snippet's name/text without leaving the section (same file rewritten in place).

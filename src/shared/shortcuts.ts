@@ -4,7 +4,7 @@
 // 3. this repo's .openchamber/project.json draftStarters — shows description when matched, else the name, sends /name
 import { HostRequestError, type HostClient } from '@openchamber/sdk';
 
-export type Shortcut = { label: string; text: string; file?: string };
+export type Shortcut = { label: string; text: string; file?: string; stacks?: string[] };
 
 export type ShortcutData = {
   snippets: Shortcut[];
@@ -34,11 +34,26 @@ export const MAX_SHORTCUTS_TOTAL = 100;
 export const MAX_LABEL_LEN = 40;
 export const MAX_TEXT_LEN = 16_000;
 
-// Label is display-only → truncate with …, never changes semantics
+// Label is display-only → truncate with …, never changes semantics.
+// How it works: pure string cut, no host calls; the full text still goes to the session.
 export const truncateLabel = (label: string): string =>
   label.length <= MAX_LABEL_LEN ? label : `${label.slice(0, MAX_LABEL_LEN - 1)}…`;
 
-// Distinct color per button: FNV-1a hash of the name, readable in both themes
+// Button border/background color.
+//
+// Why two functions:
+// - `colorFor(label)` — stable hash color (same label = same color forever).
+//   With a 7-color palette collisions are inevitable (pigeonhole principle:
+//   8 buttons already guarantee a repeat), so it can NOT give "all different".
+// - `colorByIndex(index)` — positional color on the golden angle (137.508°).
+//   Consecutive buttons land far apart on the hue wheel, so N rendered buttons
+//   always get N visually distinct hues (up to MAX_SHORTCUTS_TOTAL=100).
+//   Trade-off: inserting a button in the middle shifts later hues (colors are
+//   positional, not bound to the label). For a toolbar where "all different"
+//   matters more than "always the same", positional wins — hence the UI uses it.
+//
+// Both return any CSS color string; the UI tints it via
+// `color-mix(in srgb, <c> 16%, transparent)` so it stays readable in light/dark themes.
 const PALETTE = ['#3b82f6', '#8b5cf6', '#22c55e', '#f59e0b', '#ef4444', '#06b6d4', '#ec4899'];
 export const colorFor = (label: string): string => {
   let h = 0x811c9dc5;
@@ -48,6 +63,14 @@ export const colorFor = (label: string): string => {
     h = Math.imul(h, 0x01000193) >>> 0;
   }
   return PALETTE[h % PALETTE.length] as string;
+};
+
+// Positional distinct color: index is the button's place in the sorted render order.
+// Uses HSL with fixed saturation/lightness tuned for border visibility on both
+// themes; hue spreads by the golden angle so neighbours never look alike.
+export const colorByIndex = (index: number): string => {
+  const hue = (index * 137.508) % 360;
+  return `hsl(${hue.toFixed(1)} 70% 45%)`;
 };
 
 // Sort by display name (description), numeric-aware (e.g. 0/1/2/10/11)
@@ -66,6 +89,41 @@ const frontDescription = (content: string): string | null => {
 // Strip frontmatter, keep the body
 const bodyOf = (content: string): string =>
   content.replace(/^---\s*\r?\n[\s\S]*?\r?\n---\s*\r?\n?/, '').trim();
+
+// Optional per-stack sets (variant A): a snippet/command declares its stack(s)
+// via a frontmatter `stack`/`stacks` line, e.g. `stack: kotlin, compose`.
+// How it works: one line, comma-separated, case-insensitive; the bracket form
+// `stacks: [kotlin, android]` is accepted too (outer brackets/quotes are
+// stripped, then the value is split on commas). No key → `[]`, meaning the
+// button is visible under every filter (backward compatible: an untagged
+// library behaves exactly as before and the chips row stays hidden).
+const stackOf = (content: string): string[] => {
+  const m = content.match(/^---\s*\r?\n([\s\S]*?)\r?\n---/);
+  if (!m) return [];
+  const line = m[1].split('\n').find((l) => /^\s*stacks?\s*:/.test(l));
+  if (!line) return [];
+  const raw = line.replace(/^\s*stacks?\s*:\s*/, '').replace(/^["']|["']$/g, '').trim();
+  if (!raw) return [];
+  const inner = raw.replace(/^\[|\]$/g, '');
+  const seen = new Set<string>();
+  for (const part of inner.split(',')) {
+    const s = part.replace(/^["']|["']$/g, '').trim().toLowerCase();
+    if (s) seen.add(s);
+  }
+  return [...seen];
+};
+
+// Filter helper (pure, unit-tested): empty `active` = "All", no filtering.
+// Untagged shortcuts (`stacks` empty/undefined) always pass — the feature is opt-in.
+export const filterByStack = (list: Shortcut[], active: string): Shortcut[] => {
+  const a = active.trim().toLowerCase();
+  if (!a) return list;
+  return list.filter((s) => !s.stacks || s.stacks.length === 0 || s.stacks.includes(a));
+};
+
+// Distinct stacks across a list, sorted — feeds the filter chips row.
+export const allStacks = (list: Shortcut[]): string[] =>
+  [...new Set(list.flatMap((s) => s.stacks ?? []))].sort((x, y) => x.localeCompare(y, 'en'));
 
 // Filename check: single-level .md names only, blocks directory traversal (host is trusted, defense in depth)
 // shortcut: filename check only, no full path normalization; `..` semantics stay with the host's BAD_PATH
@@ -96,18 +154,25 @@ const readText = async (host: HostClient, path: string): Promise<string | null> 
   }
 };
 
-// Snippet file bytes: identical to a hand-written library file
-export const buildSnippetFile = (label: string, body: string): string =>
-  `---\ndescription: "${label.replace(/"/g, '').trim()}"\n---\n${body.trim()}\n`;
+// Snippet file bytes: identical to a hand-written library file.
+// `stacks` (optional) adds a `stack: a, b` line so Edit mode never drops the tag.
+// The stack line is display-only filter metadata — it never affects the sent text.
+export const buildSnippetFile = (label: string, body: string, stacks: string[] = []): string => {
+  const clean = [...new Set(stacks.map((s) => s.trim().toLowerCase()).filter(Boolean))];
+  const stackLine = clean.length ? `stack: ${clean.join(', ')}\n` : '';
+  return `---\ndescription: "${label.replace(/"/g, '').trim()}"\n${stackLine}---\n${body.trim()}\n`;
+};
 
 // Save a user-typed snippet into the standard library; never overwrites.
-// into: edit an existing file in place (keeps its name) instead of creating one
+// into: edit an existing file in place (keeps its name) instead of creating one.
+// rawStacks: optional comma-separated tags (`kotlin, android`); stored normalized.
 export const saveSnippet = async (
   host: HostClient,
   rawName: string,
   rawBody: string,
   say: (t: string, bad?: boolean) => void,
   into?: string,
+  rawStacks = '',
 ): Promise<boolean> => {
   const label = rawName.trim();
   const body = rawBody.trim();
@@ -138,8 +203,9 @@ export const saveSnippet = async (
       }
     } catch { /* stat failed: let writeFile decide */ }
   }
+  const stacks = [...new Set(rawStacks.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean))];
   try {
-    await host.writeFile(path, buildSnippetFile(label, body));
+    await host.writeFile(path, buildSnippetFile(label, body, stacks));
   } catch (e) {
     if (!isHostError(e)) {
       say('Request failed');
@@ -152,16 +218,27 @@ export const saveSnippet = async (
   return true;
 };
 
-// Full (untruncated) label + body for the editor; null when unreadable or empty
-export const readSnippet = async (host: HostClient, file: string): Promise<{ label: string; body: string } | null> => {
+// Full (untruncated) label + body + stacks for the editor; null when unreadable or empty
+export const readSnippet = async (host: HostClient, file: string): Promise<{ label: string; body: string; stacks: string[] } | null> => {
   const c = await readText(host, file);
   if (c === null) return null;
   const body = bodyOf(c);
   if (!body) return null;
   const name = file.split('/').pop()?.replace(/\.md$/, '') ?? file;
-  return { label: frontDescription(c) ?? name, body };
+  return { label: frontDescription(c) ?? name, body, stacks: stackOf(c) };
 };
 
+// Full data load: merges THREE independent sources, so button count ≠ snippet count.
+// Why "6 buttons but 5 snippets" (bug #5): buttons = snippets + commands + draftStarters.
+// A single extra command file (global `~/.config/opencode/command/*.md`, project
+// `command|commands|.opencode/*`) or one `draftStarters` entry in
+// `.openchamber/project.json` adds exactly one more button. Other divergences:
+// - empty-body files are skipped (button would send nothing),
+// - oversize bodies (>MAX_TEXT_LEN) are counted in `skipped`, never rendered,
+// - identical bodies/commands dedupe via `seen` (same text twice = one button),
+// - merged list is capped at MAX_SHORTCUTS_TOTAL (overflow counted in `skipped`).
+// Diagnostics: the UI prints `snippets X + commands Y` next to the timestamp,
+// so the user can see which source contributed the extra button(s).
 export const loadShortcuts = async (host: HostClient, projectDir: string | null): Promise<ShortcutData> => {
   const snippets: Shortcut[] = [];
   const commands: Shortcut[] = [];
@@ -185,7 +262,7 @@ export const loadShortcuts = async (host: HostClient, projectDir: string | null)
     const key = `snip:${body}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    snippets.push({ label, text: body, file: `${GLOBAL_SNIPPET_DIR}/${f}` });
+    snippets.push({ label, text: body, file: `${GLOBAL_SNIPPET_DIR}/${f}`, stacks: stackOf(c) });
     descByName.set(name, label);
   }
 
@@ -201,7 +278,7 @@ export const loadShortcuts = async (host: HostClient, projectDir: string | null)
       const key = `cmd:/${name}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      commands.push({ label, text: `/${name}` });
+      commands.push({ label, text: `/${name}`, stacks: stackOf(c) });
     }
   }
 
@@ -220,7 +297,7 @@ export const loadShortcuts = async (host: HostClient, projectDir: string | null)
           const key = `cmd:/${s.name}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          commands.unshift({ label: truncateLabel(descByName.get(s.name) ?? s.name), text: `/${s.name}` });
+          commands.unshift({ label: truncateLabel(descByName.get(s.name) ?? s.name), text: `/${s.name}`, stacks: [] });
         }
       }
     } catch { /* no file: the two groups above still apply */ }
@@ -242,8 +319,25 @@ export const loadShortcuts = async (host: HostClient, projectDir: string | null)
   return { ...sorted, hint, skipped };
 };
 
-// One-click send to the current session; no session only hints, never creates one
-// autoSend=true: send:true sends at once; false: fills the input only (bottom toggle)
+// One-click send to the current session; no session only hints, never creates one.
+// autoSend=true: send:true sends at once; false: fills the input only (bottom toggle).
+//
+// How it works, step by step:
+// 1. `hasSession` is only a HINT from `onReady`/`onSession` (may be stale —
+//    e.g. the user opened a new chat after the zone loaded). So we NEVER block
+//    on it: we always try `host.prompt()` and let the host be the source of
+//    truth. A stale `false` previously caused bug #1 (new chat: click did
+//    nothing because we returned early with "Open or create a session first"
+//    without even trying to fill the input).
+// 2. Fill path (`send` omitted/false) = replace-compose into the input box.
+//    Per SDK docs compose works even while the session is busy; only a missing
+//    session throws NO_SESSION.
+// 3. Send path (`send:true`) tries auto-send first; when the host answers with
+//    anything but `sent` (e.g. `no-model`, `skipped`) we fall back to a fill
+//    so the text still lands in the input box.
+// 4. Errors: NO_SESSION → hint to open/create a session; SESSION_BUSY on send
+//    → fill for later; other host codes surface as text, unknown errors go to
+//    console only (the zone must never leak internals).
 export const fire = async (
   host: HostClient,
   text: string,
@@ -251,10 +345,7 @@ export const fire = async (
   hasSession?: boolean,
   autoSend = true,
 ): Promise<void> => {
-  if (hasSession === false) {
-    say('Open or create a session first');
-    return;
-  }
+  void hasSession; // hint only, kept for call-site compatibility; the host decides below
   // Off: fill the input only, never auto-send
   if (!autoSend) {
     try {

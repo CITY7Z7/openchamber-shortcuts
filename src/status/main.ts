@@ -2,7 +2,7 @@
 // The title bar holds the reload button; older hosts without title controls fall back to the in-zone button.
 import { connectHost } from '@openchamber/sdk';
 import { applyHostReady } from '@openchamber/sdk/ui';
-import { loadShortcuts, readSnippet, saveSnippet, fire, colorFor, sortByLabel } from '../shared/shortcuts.ts';
+import { loadShortcuts, readSnippet, saveSnippet, fire, colorByIndex, sortByLabel, filterByStack, allStacks } from '../shared/shortcuts.ts';
 
 const host = connectHost();
 
@@ -35,21 +35,25 @@ button[hidden]{display:none}
 .t{white-space:normal;word-break:break-all;font-size:11px;opacity:.75;font-variant-numeric:tabular-nums}
 .res{white-space:normal;word-break:break-all;font-size:11px;opacity:.75}
 .res.bad{color:#f87171;opacity:1}
+.res.ok{color:#22c55e;opacity:1;font-weight:600}
 </style>
 <div class="grid" id="g"></div>
+<div class="grid" id="chips" hidden></div>
 <div class="bar"><span class="cap" title="On: a button click sends to the session at once; off: fills the input only">Auto-send<button class="pill on" id="autosend" role="switch" aria-checked="true" aria-label="Auto-send"><span class="knob"></span></button></span><span class="mut" id="modehint"></span></div>
 <div class="grid"><button class="ref" id="b-refresh" hidden>↻ Reload</button><button class="ref" id="b-add" title="Create a snippet in the standard library">+ New</button><button class="ref" id="b-edit" aria-pressed="false" title="Edit or remove a snippet">Edit</button></div>
-<div class="fld" id="f" hidden><input id="f-name" maxlength="120" placeholder="Button name" aria-label="Button name" /><textarea id="f-body" rows="3" placeholder="Snippet text — sent to the session on click" aria-label="Snippet text"></textarea><div class="grid"><button class="ref" id="f-save">Save snippet</button><button class="ref" id="f-cancel">Cancel</button></div></div>
+<div class="fld" id="f" hidden><input id="f-name" maxlength="120" placeholder="Button name" aria-label="Button name" /><input id="f-stack" maxlength="120" placeholder="Stack (optional): kotlin, android" aria-label="Stack tags" /><textarea id="f-body" rows="3" placeholder="Snippet text — sent to the session on click" aria-label="Snippet text"></textarea><div class="grid"><button class="ref" id="f-save">Save snippet</button><button class="ref" id="f-cancel">Cancel</button></div></div>
 <div class="t" id="t"></div>
 <div class="res" id="out"></div>`;
 
 const gridEl = document.querySelector('#g') as HTMLElement;
+const chipsEl = document.querySelector('#chips') as HTMLElement;
 const resultEl = document.querySelector('#out') as HTMLElement;
 const timeEl = document.querySelector('#t') as HTMLElement;
 const refreshBtn = document.querySelector('#b-refresh') as HTMLButtonElement;
 const addBtn = document.querySelector('#b-add') as HTMLButtonElement;
 const formEl = document.querySelector('#f') as HTMLElement;
 const nameEl = document.querySelector('#f-name') as HTMLInputElement;
+const stackEl = document.querySelector('#f-stack') as HTMLInputElement;
 const bodyEl = document.querySelector('#f-body') as HTMLTextAreaElement;
 const saveBtn = document.querySelector('#f-save') as HTMLButtonElement;
 const cancelBtn = document.querySelector('#f-cancel') as HTMLButtonElement;
@@ -73,6 +77,27 @@ const saveAuto = (v: boolean): void => {
 };
 let autoSend = loadAuto();
 
+// Per-stack filter (variant A): which stack chip is active ('' = All).
+// Persisted per project directory, so a Kotlin project keeps `kotlin` while
+// another stack's project keeps its own — that is the "own sets per session"
+// the feature request asked for, keyed by directory (the host's session scope).
+// Same try-wrapped localStorage pattern as autoSend: the status iframe may block it.
+const stackKey = (dir: string | null): string => `oc-shortcuts-stack:${dir ?? 'global'}`;
+const loadStack = (dir: string | null): string => {
+  try {
+    return localStorage.getItem(stackKey(dir)) ?? '';
+  } catch {
+    return '';
+  }
+};
+const saveStack = (dir: string | null, v: string): void => {
+  try {
+    if (v) localStorage.setItem(stackKey(dir), v);
+    else localStorage.removeItem(stackKey(dir));
+  } catch { /* ignore persistence failures */ }
+};
+let activeStack = '';
+
 let lastSig = '';
 let lastSkipped = 0;
 let editMode = false;
@@ -82,11 +107,17 @@ let hasSession = false;
 
 const now = (): string => new Date().toTimeString().slice(0, 8);
 
-// Result-line acknowledgement: normal color on success, red on failure
-const say = (text: string, bad = false): void => {
+// Result-line acknowledgement: normal color on success, red on failure,
+// light-green (`ok`) for mode hints like "Edit mode: ...".
+// How it works: single line under the timestamp; `tone` only switches the CSS
+// class, the text is always user-safe (host error codes, never internals).
+// `bad:boolean` form is kept for older call sites (`true` = 'bad').
+const say = (text: string, tone: 'bad' | 'ok' | '' | boolean = ''): void => {
+  const kind = tone === true ? 'bad' : tone === false ? '' : tone;
   resultEl.textContent = text;
   resultEl.title = text;
-  resultEl.classList.toggle('bad', bad);
+  resultEl.classList.toggle('bad', kind === 'bad');
+  resultEl.classList.toggle('ok', kind === 'ok');
   fit();
 };
 
@@ -96,27 +127,64 @@ const fit = (): void => {
   void host.setHeight(h).catch(() => undefined);
 };
 
-// Main paint: commands + snippets merged and sorted by display name; one click sends or fills per the bottom toggle
+// Filter chips row: `All` + one chip per discovered stack, hidden entirely when
+// nothing is tagged (zero UI noise for untagged libraries).
+const renderChips = (stacks: string[]): void => {
+  chipsEl.innerHTML = '';
+  if (stacks.length === 0) {
+    chipsEl.hidden = true;
+    return;
+  }
+  chipsEl.hidden = false;
+  const mk = (value: string, label: string): HTMLButtonElement => {
+    const b = document.createElement('button');
+    b.className = 'ref';
+    b.textContent = label;
+    b.title = value ? `Show only “${value}” buttons` : 'Show all buttons';
+    b.setAttribute('aria-pressed', String(activeStack === value));
+    b.onclick = () => {
+      activeStack = value;
+      saveStack(curDir, activeStack);
+      say(activeStack ? `Filter: ${activeStack}` : 'Filter: all', activeStack ? 'ok' : '');
+      void paint(curDir, true);
+    };
+    return b;
+  };
+  chipsEl.append(mk('', 'All'), ...stacks.map((s) => mk(s, s)));
+};
+
+// Main paint: commands + snippets merged and sorted by display name; one click sends or fills per the bottom toggle.
+// Colors are positional (`colorByIndex(i)` on the sorted order) so every visible
+// button gets its own hue — no hash collisions. The stack filter applies before
+// render (untagged buttons always pass); the timestamp shows the per-source
+// breakdown of what is SHOWN (`snippets X + commands Y`) to explain count mismatches.
 const paint = async (dir: string | null, force = false): Promise<void> => {
   const data = await loadShortcuts(host, dir);
-  const sig = JSON.stringify([data.snippets, data.commands, data.skipped]);
+  const sig = JSON.stringify([data.snippets, data.commands, data.skipped, activeStack]);
   if (!force && sig === lastSig) return;
   lastSig = sig;
   lastSkipped = data.skipped;
-  const { snippets, commands } = data;
+  const stacks = allStacks([...data.snippets, ...data.commands]);
+  // The active tag may have vanished (file deleted/untagged) — fall back to All
+  // instead of rendering an inexplicable empty grid.
+  if (activeStack && !stacks.includes(activeStack)) activeStack = '';
+  renderChips(stacks);
+  const snippets = filterByStack(data.snippets, activeStack);
+  const commands = filterByStack(data.commands, activeStack);
   gridEl.innerHTML = '';
-  for (const sc of sortByLabel([...commands, ...snippets])) {
+  const ordered = sortByLabel([...commands, ...snippets]);
+  ordered.forEach((sc, i) => {
     const b = document.createElement('button');
-    const c = colorFor(sc.label);
+    const c = colorByIndex(i);
     b.style.borderColor = c;
     b.style.background = `color-mix(in srgb, ${c} 16%, transparent)`;
     b.textContent = sc.label;
     b.title = sc.text.length > 200 ? sc.text.slice(0, 200) : sc.text;
     b.onclick = () => void (editMode ? openEditor(sc) : fire(host, sc.text, (t) => say(t), hasSession, autoSend));
     gridEl.appendChild(b);
-  }
+  });
   if (gridEl.children.length === 0) gridEl.innerHTML = '<span class="mut">No shortcuts</span>';
-  timeEl.textContent = `Updated ${now()}` + (data.skipped ? `, skipped ${data.skipped}` : '');
+  timeEl.textContent = `Updated ${now()} · ${snippets.length} snippets + ${commands.length} commands` + (data.skipped ? `, skipped ${data.skipped}` : '');
   fit();
 };
 
@@ -128,9 +196,10 @@ async function refreshNow(): Promise<void> {
   try {
     await paint(curDir, true);
     const n = gridEl.children.length;
-    say(`Reloaded: ${n === 1 && gridEl.querySelector('.mut') ? 0 : n} shortcuts` + (lastSkipped ? `, skipped ${lastSkipped}` : ''));
+    const shown = n === 1 && gridEl.querySelector('.mut') ? 0 : n;
+    say(`Reloaded: ${shown} shortcuts` + (lastSkipped ? `, skipped ${lastSkipped}` : ''));
   } catch (e) {
-    say(`Reload failed: ${(e as Error).message?.slice(0, 40) ?? 'unknown error'}`, true);
+    say(`Reload failed: ${(e as Error).message?.slice(0, 40) ?? 'unknown error'}`, 'bad');
   } finally {
     refreshBtn.disabled = false;
     fit();
@@ -167,6 +236,7 @@ async function openEditor(sc: { label: string; text: string; file?: string }): P
   }
   editingPath = sc.file;
   nameEl.value = data.label;
+  stackEl.value = data.stacks.join(', ');
   bodyEl.value = data.body;
   setForm(true);
 }
@@ -175,18 +245,25 @@ editBtn.onclick = () => {
   editBtn.setAttribute('aria-pressed', String(editMode));
   editingPath = null;
   setForm(false);
-  say(editMode ? 'Edit mode: click a snippet to edit it' : 'Edit mode off');
+  // Bug #2: mode hint uses the light-green `ok` tone (see `.res.ok`), not the error red.
+  say(editMode ? 'Edit mode: click a snippet to edit it' : 'Edit mode off', editMode ? 'ok' : '');
   void paint(curDir, true);
 };
-addBtn.onclick = () => setForm(true);
+addBtn.onclick = () => {
+  // Prefill the tag with the active filter so a button created under `kotlin`
+  // lands in the `kotlin` set instead of leaking into every other stack.
+  stackEl.value = activeStack;
+  setForm(true);
+};
 cancelBtn.onclick = () => setForm(false);
 saveBtn.onclick = () => void (async () => {
   saveBtn.disabled = true;
   try {
-    const ok = await saveSnippet(host, nameEl.value, bodyEl.value, (t, bad) => say(t, !!bad), editingPath ?? undefined);
+    const ok = await saveSnippet(host, nameEl.value, bodyEl.value, (t, bad) => say(t, !!bad), editingPath ?? undefined, stackEl.value);
     if (!ok) return;
     const label = nameEl.value.trim();
     nameEl.value = '';
+    stackEl.value = '';
     bodyEl.value = '';
     setForm(false);
     await paint(curDir, true);
@@ -224,6 +301,7 @@ host.onReady((ctx) => {
   applyHostReady(ctx, document.documentElement);
   curDir = ctx.directory ?? null;
   hasSession = !!ctx.session;
+  activeStack = loadStack(curDir);
   // Reload lives in-zone only: title-bar controls echo their label on hover
   // and the schema offers no tooltip field, so there is no place for a hint there.
   refreshBtn.hidden = false;
@@ -232,5 +310,19 @@ host.onReady((ctx) => {
 
 host.onDirectory((next) => {
   curDir = next;
+  activeStack = loadStack(curDir);
   safePaint(curDir);
+});
+
+// Bug #1 fix: `hasSession` from `onReady` goes stale the moment the user opens
+// a new chat (the zone does not reload, so the old `false` blocked every click
+// with "Open or create a session first" and the text never reached the input).
+// These two live subscriptions keep the hint fresh; `fire()` itself stays
+// optimistic (it always tries `host.prompt()` and lets NO_SESSION decide),
+// so even a race between click and event delivery still fills/sends.
+host.onSession((s) => {
+  hasSession = !!s;
+});
+host.onSessionLifecycle((e) => {
+  if (e.phase === 'started') hasSession = true;
 });
