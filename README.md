@@ -39,6 +39,35 @@ Example: `snippet/ci.md` with `description: 0-compare` → button shows `0-compa
 
 Manage each at its own place (snippets/commands are md files, starters via Settings → Project); with none of them the zone shows `No shortcuts`.
 
+## Stacks: per-project button sets
+
+One library, many stacks: tag files and the zone shows only the current set. Example — a Kotlin file and a Python file side by side:
+
+```markdown
+---
+description: "QA Compose"
+stack: kotlin, compose
+---
+Ты независимый QA-ревизор ...
+```
+
+```markdown
+---
+description: "Review diff"
+stack: python
+---
+Review the current diff ...
+```
+
+How it works:
+
+1. **Tag format.** One frontmatter line: `stack: a, b` or `stacks: [a, b]`. Values are comma-separated, case-insensitive, stored lowercase (`Kotlin` = `kotlin`). No tag = the button is visible under every filter.
+2. **Chips row.** `All` + one chip per discovered tag, sorted A–Z. The row appears only when at least one loaded file declares a tag — untagged libraries look exactly as before, zero new UI.
+3. **Filtering.** Applies before render to snippets and commands alike; untagged buttons always pass. The timestamp counts what is shown (`· 2 snippets + 1 commands`), and a vanished tag (file deleted or untagged) silently falls back to `All` instead of an empty grid.
+4. **Memory.** The active chip is saved per project directory (`localStorage`, same try-wrapped pattern as Auto-send for blocked storage). Kotlin project keeps `kotlin`, Python project keeps `python` — that is the "own sets per session" from the request, keyed by the host's session scope (directory).
+5. **Creating and editing.** `+ New` prefills the tag field with the active filter, so the button lands in the current set instead of leaking into all others. `Edit` loads the file's tags into the same field and writes them back — the tag survives a rewrite. Commands and draft starters stay read-only; give them tags by editing their `.md` files by hand.
+6. **Limits.** Tags never affect what is sent (only the body or `/name` goes to the session), never touch paths or capabilities, and never bypass the 100-button cap — filtering happens after load, before render.
+
 ## Data shape
 
 | Field | Type | Meaning |
