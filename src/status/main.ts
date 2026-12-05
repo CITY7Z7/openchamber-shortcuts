@@ -28,6 +28,11 @@ button[hidden]{display:none}
 .pill.on .knob{left:20px;background:var(--primary,#3574f0);opacity:1}
 .ref{padding:2px 8px;font-size:12px;font-weight:400;background:var(--oc-elevated,inherit)}
 .ref[aria-pressed="true"]{border-color:var(--primary,#3574f0);font-weight:700}
+.ref.go{border-color:#22c55e;background:color-mix(in srgb,#22c55e 14%,transparent)}
+#b-edit[aria-pressed="true"]{border-color:#f59e0b;background:#f59e0b;color:#201500}
+.top{display:flex;justify-content:flex-end}
+.div{height:1px;background:var(--oc-border,#8888);opacity:.7}
+.div[hidden]{display:none}
 .fld{display:flex;flex-direction:column;gap:6px}
 .fld[hidden]{display:none}
 .fld input,.fld textarea{font:inherit;font-size:12px;padding:4px 8px;border:1px solid var(--oc-border,#8888);border-radius:8px;background:var(--oc-elevated,inherit);color:inherit;resize:vertical}
@@ -37,16 +42,19 @@ button[hidden]{display:none}
 .res.bad{color:#f87171;opacity:1}
 .res.ok{color:#22c55e;opacity:1;font-weight:600}
 </style>
+<div class="top"><button class="ref" id="b-refresh" hidden>↻ Reload</button></div>
 <div class="grid" id="g"></div>
+<div class="div" id="div1" hidden></div>
 <div class="grid" id="chips" hidden></div>
 <div class="bar"><span class="cap" title="On: a button click sends to the session at once; off: fills the input only">Auto-send<button class="pill on" id="autosend" role="switch" aria-checked="true" aria-label="Auto-send"><span class="knob"></span></button></span><span class="mut" id="modehint"></span></div>
-<div class="grid"><button class="ref" id="b-refresh" hidden>↻ Reload</button><button class="ref" id="b-add" title="Create a snippet in the standard library">+ New</button><button class="ref" id="b-edit" aria-pressed="false" title="Edit or remove a snippet">Edit</button></div>
+<div class="grid"><button class="ref go" id="b-add" title="Create a snippet in the standard library">+ New</button><button class="ref" id="b-edit" aria-pressed="false" title="Edit or remove a snippet">Edit</button></div>
 <div class="fld" id="f" hidden><input id="f-name" maxlength="120" placeholder="Button name" aria-label="Button name" /><input id="f-stack" maxlength="120" placeholder="Stack (optional): kotlin, android" aria-label="Stack tags" /><textarea id="f-body" rows="3" placeholder="Snippet text — sent to the session on click" aria-label="Snippet text"></textarea><div class="grid"><button class="ref" id="f-save">Save snippet</button><button class="ref" id="f-cancel">Cancel</button></div></div>
 <div class="t" id="t"></div>
 <div class="res" id="out"></div>`;
 
 const gridEl = document.querySelector('#g') as HTMLElement;
 const chipsEl = document.querySelector('#chips') as HTMLElement;
+const divEl = document.querySelector('#div1') as HTMLElement;
 const resultEl = document.querySelector('#out') as HTMLElement;
 const timeEl = document.querySelector('#t') as HTMLElement;
 const refreshBtn = document.querySelector('#b-refresh') as HTMLButtonElement;
@@ -128,14 +136,14 @@ const fit = (): void => {
 };
 
 // Filter chips row: `All` + one chip per discovered stack, hidden entirely when
-// nothing is tagged (zero UI noise for untagged libraries).
+// nothing is tagged (zero UI noise for untagged libraries). The divider line
+// above the row follows the same visibility — no tags, no line either.
 const renderChips = (stacks: string[]): void => {
   chipsEl.innerHTML = '';
-  if (stacks.length === 0) {
-    chipsEl.hidden = true;
-    return;
-  }
-  chipsEl.hidden = false;
+  const show = stacks.length > 0;
+  chipsEl.hidden = !show;
+  divEl.hidden = !show;
+  if (!show) return;
   const mk = (value: string, label: string): HTMLButtonElement => {
     const b = document.createElement('button');
     b.className = 'ref';
