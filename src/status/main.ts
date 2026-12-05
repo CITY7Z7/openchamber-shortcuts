@@ -6,6 +6,13 @@ import { loadShortcuts, readSnippet, saveSnippet, fire, colorByIndex, sortByLabe
 
 const host = connectHost();
 
+// Header Reload lives in the section title bar (same line as "Shortcuts",
+// flush right) on hosts with `statusControls`; the handler must register
+// synchronously, before any await, or host events are missed.
+host.onStatusControl((e) => {
+  if (e.id === 'refresh') void refreshNow();
+});
+
 // —— Constants ——
 const AUTO_KEY = 'oc-shortcuts-autosend'; // bottom toggle persistence, on by default
 const REFRESH_INTERVAL_MS = 30_000; // status zone re-reads snippets/commands every 30 s
@@ -31,6 +38,8 @@ button[hidden]{display:none}
 .ref.go{border-color:#22c55e;background:color-mix(in srgb,#22c55e 14%,transparent)}
 #b-edit[aria-pressed="true"]{border-color:#f59e0b;background:#f59e0b;color:#201500}
 .top{display:flex;justify-content:flex-end;margin:-2px -4px 2px}
+.top[hidden]{display:none}
+.grid[hidden]{display:none}
 .row-r{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:6px}
 .row-r[hidden]{display:none}
 .div{height:1px;background:var(--oc-border,#8888);opacity:1}
@@ -44,7 +53,7 @@ button[hidden]{display:none}
 .res.bad{color:#f87171;opacity:1}
 .res.ok{color:#22c55e;opacity:1;font-weight:600}
 </style>
-<div class="top"><button class="ref" id="b-refresh" hidden>↻ Reload</button></div>
+<div class="top" id="toprow"><button class="ref" id="b-refresh" hidden>↻ Reload</button></div>
 <div class="grid" id="g"></div>
 <div class="div" id="div1" hidden></div>
 <div class="grid" id="chips" hidden></div>
@@ -62,6 +71,7 @@ const div2El = document.querySelector('#div2') as HTMLElement;
 const resultEl = document.querySelector('#out') as HTMLElement;
 const timeEl = document.querySelector('#t') as HTMLElement;
 const refreshBtn = document.querySelector('#b-refresh') as HTMLButtonElement;
+const topRowEl = document.querySelector('#toprow') as HTMLElement;
 const addBtn = document.querySelector('#b-add') as HTMLButtonElement;
 const formEl = document.querySelector('#f') as HTMLElement;
 const nameEl = document.querySelector('#f-name') as HTMLInputElement;
@@ -137,6 +147,24 @@ const say = (text: string, tone: 'bad' | 'ok' | '' | boolean = ''): void => {
 const fit = (): void => {
   const h = Math.ceil(root.getBoundingClientRect().height);
   void host.setHeight(h).catch(() => undefined);
+};
+
+// Header Reload: host-rendered button in the section title bar (same line as
+// "Shortcuts", flush right). Hosts without `statusControls` keep the in-zone
+// top-right button instead — one of the two is always visible, never both.
+// Title-bar controls expose only `label` (strict schema, no tooltip field) and
+// the host echoes it on hover, so the label stays a bare `↻` glyph.
+let headerControls = false;
+const publishControls = async (): Promise<void> => {
+  try {
+    await host.setStatusControls([{ kind: 'button', id: 'refresh', label: '↻' }]);
+    headerControls = true;
+    topRowEl.hidden = true;
+  } catch {
+    headerControls = false;
+    topRowEl.hidden = false;
+    refreshBtn.hidden = false;
+  }
 };
 
 // Filter chips row: `All` + one chip per discovered stack, hidden entirely when
@@ -315,15 +343,21 @@ host.onReady((ctx) => {
   curDir = ctx.directory ?? null;
   hasSession = !!ctx.session;
   activeStack = loadStack(curDir);
-  // Reload lives in-zone only: title-bar controls echo their label on hover
-  // and the schema offers no tooltip field, so there is no place for a hint there.
-  refreshBtn.hidden = false;
+  // New hosts render Reload in the section title bar (same line as the title);
+  // older hosts without `statusControls` keep the in-zone top-right button.
+  if (ctx.features?.statusControls === true) void publishControls();
+  else {
+    topRowEl.hidden = false;
+    refreshBtn.hidden = false;
+  }
   safePaint(curDir);
 });
 
 host.onDirectory((next) => {
   curDir = next;
   activeStack = loadStack(curDir);
+  // After a project switch the host clears title-bar controls — re-publish.
+  if (headerControls) void publishControls();
   safePaint(curDir);
 });
 
