@@ -30,8 +30,10 @@ button[hidden]{display:none}
 .ref[aria-pressed="true"]{border-color:var(--primary,#3574f0);font-weight:700}
 .ref.go{border-color:#22c55e;background:color-mix(in srgb,#22c55e 14%,transparent)}
 #b-edit[aria-pressed="true"]{border-color:#f59e0b;background:#f59e0b;color:#201500}
-.top{display:flex;justify-content:flex-end}
-.div{height:1px;background:var(--oc-border,#8888);opacity:.7}
+.top{display:flex;justify-content:flex-end;margin:-2px -4px 2px}
+.row-r{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:6px}
+.row-r[hidden]{display:none}
+.div{height:1px;background:var(--oc-border,#8888);opacity:1}
 .div[hidden]{display:none}
 .fld{display:flex;flex-direction:column;gap:6px}
 .fld[hidden]{display:none}
@@ -46,8 +48,9 @@ button[hidden]{display:none}
 <div class="grid" id="g"></div>
 <div class="div" id="div1" hidden></div>
 <div class="grid" id="chips" hidden></div>
+<div class="div" id="div2" hidden></div>
 <div class="bar"><span class="cap" title="On: a button click sends to the session at once; off: fills the input only">Auto-send<button class="pill on" id="autosend" role="switch" aria-checked="true" aria-label="Auto-send"><span class="knob"></span></button></span><span class="mut" id="modehint"></span></div>
-<div class="grid"><button class="ref go" id="b-add" title="Create a snippet in the standard library">+ New</button><button class="ref" id="b-edit" aria-pressed="false" title="Edit or remove a snippet">Edit</button></div>
+<div class="row-r"><button class="ref go" id="b-add" title="Create a snippet in the standard library">+ New</button><button class="ref" id="b-edit" aria-pressed="false" title="Edit or remove a snippet">Edit</button></div>
 <div class="fld" id="f" hidden><input id="f-name" maxlength="120" placeholder="Button name" aria-label="Button name" /><input id="f-stack" maxlength="120" placeholder="Stack (optional): kotlin, android" aria-label="Stack tags" /><textarea id="f-body" rows="3" placeholder="Snippet text — sent to the session on click" aria-label="Snippet text"></textarea><div class="grid"><button class="ref" id="f-save">Save snippet</button><button class="ref" id="f-cancel">Cancel</button></div></div>
 <div class="t" id="t"></div>
 <div class="res" id="out"></div>`;
@@ -55,6 +58,7 @@ button[hidden]{display:none}
 const gridEl = document.querySelector('#g') as HTMLElement;
 const chipsEl = document.querySelector('#chips') as HTMLElement;
 const divEl = document.querySelector('#div1') as HTMLElement;
+const div2El = document.querySelector('#div2') as HTMLElement;
 const resultEl = document.querySelector('#out') as HTMLElement;
 const timeEl = document.querySelector('#t') as HTMLElement;
 const refreshBtn = document.querySelector('#b-refresh') as HTMLButtonElement;
@@ -143,6 +147,7 @@ const renderChips = (stacks: string[]): void => {
   const show = stacks.length > 0;
   chipsEl.hidden = !show;
   divEl.hidden = !show;
+  div2El.hidden = !show;
   if (!show) return;
   const mk = (value: string, label: string): HTMLButtonElement => {
     const b = document.createElement('button');
@@ -192,7 +197,7 @@ const paint = async (dir: string | null, force = false): Promise<void> => {
     gridEl.appendChild(b);
   });
   if (gridEl.children.length === 0) gridEl.innerHTML = '<span class="mut">No shortcuts</span>';
-  timeEl.textContent = `Updated ${now()} · ${snippets.length} snippets + ${commands.length} commands` + (data.skipped ? `, skipped ${data.skipped}` : '');
+  timeEl.textContent = `UPD ${now()} · ${snippets.length} snippets + ${commands.length} commands` + (data.skipped ? `, skipped ${data.skipped}` : '');
   fit();
 };
 
